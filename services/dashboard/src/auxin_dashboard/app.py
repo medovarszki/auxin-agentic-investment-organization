@@ -611,8 +611,9 @@ async def org() -> dict:
         for pos in unit["positions"]:
             agent_dir = ORG_ROOT / pos["agent"]
             desc = yaml.safe_load((agent_dir / "agent.yaml").read_text())
-            instructions = agent_dir / "CLAUDE.md"
+            instructions, procedure = agent_dir / "CLAUDE.md", agent_dir / "PROCEDURE.md"
             pos["descriptor"] = desc
+            pos["procedure"] = procedure.read_text() if procedure.exists() else None  # a deterministic agent's rules
             pos["skills"] = [_skill(agent_dir / "skills" / s / "SKILL.md") for s in desc.get("skills", [])]
             pos["instructions"] = instructions.read_text() if instructions.exists() else None
             pos["prompts"] = {p.stem: p.read_text() for p in sorted((agent_dir / "prompts").glob("*.md"))}

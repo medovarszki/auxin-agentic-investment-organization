@@ -63,7 +63,7 @@ Ezeket a szabályokat nem az AI-ra bízzuk, hanem **kód kényszeríti ki**: ha 
 
 A böngészőben futó irányítópulton bárki követheti a szervezet működését:
 
-- **Szervezet:** szervezeti ábra a jelentési vonalakkal, pozíciónként munkaköri leírás (szerep, skillek teljes szöveggel, eszközök, üzenetek, jogosultságok), a döntési jogok mátrixa és a hozzáférések.
+- **Szervezet:** szervezeti ábra (a három pozíció egy szinten, egymás mellett); egy pozíciót kiválasztva „Mi alapján dolgozik” panel (szerep-prompt, a skillek leírása és teljes szövege a használat sorrendjében, feladat-promptok; az Executionnél a kódban futó működési rend, `PROCEDURE.md`); pozíciónként munkaköri leírás (szerep, eszközök, üzenetek, jogosultságok), a döntési jogok mátrixa és a hozzáférések.
 - **Politika:** a befektetési szabályok olvasható formában, az élő portfólió limit-kihasználtságával (pozíció, iparág, kockázati kategória, cash), és azzal, melyik ellenőrzési pont kényszeríti ki őket.
 - **Portfólió élőben:** vagyon, szabad pénz, pozíciók, súlyok, nyereség/veszteség.
 - **Élő nézet:** felül egy futószalag-sáv mutatja, ki dolgozik éppen (Research → PM → Execution), ki adta át a munkát és vár, ki végzett; alatta ágensenként látszik, mit csinál és mit „gondol” éppen az AI (keresések, olvasott források, köztes következtetések).
@@ -134,13 +134,13 @@ make egress-test           # example.com tiltva, api.anthropic.com átmegy
 
 ### Dashboard (<http://localhost:8080>)
 
-**Szervezet.** A szervezet a leíróiból rajzolva (`GET /api/org`: `org/org.yaml`, `agents/<név>/agent.yaml`, `SKILL.md`, `CLAUDE.md`, `prompts/`; a dashboard image-be másolva, `AUXIN_ORG_ROOT`): szervezeti ábra, pozíció-kártyák (a skillek és promptok teljes szövege kattintásra), döntési jogok (`org.yaml` `decision_rights`), hozzáférések, átadások.
+**Szervezet.** A szervezet a leíróiból rajzolva (`GET /api/org`: `org/org.yaml`, `agents/<név>/agent.yaml`, `SKILL.md`, `CLAUDE.md`, `prompts/`, `PROCEDURE.md`; a dashboard image-be másolva, `AUXIN_ORG_ROOT`): szervezeti ábra, a kiválasztott pozíció működési alapja (`#org/<agent>`), pozíció-kártyák (a skillek és promptok teljes szövege kattintásra), döntési jogok (`org.yaml` `decision_rights`), hozzáférések, átadások.
 
 **Politika.** A `portfolio-rules.yaml` szabályonként (`GET /api/policy`): érték, az élő portfólió kihasználtsága a limitekhez képest (a szektor és a kockázati bucket ugyanúgy számolva, mint a PM-kapuban), a kikényszerítő ellenőrzési pont és az általa okozott elutasítások száma.
 
 **Portfólió.** A portfólió élőben, az IBKR-ből: NAV, cash, pozíciók, súly, P&L és az utolsó review. Pozíciónként két művelet érhető el. A **🔍 Review** egyetlen pozíciót értékeltet újra (`review_trigger` `conid`-dal, függő megbízások nélkül). A **Kézi döntés** REDUCE (célsúllyal) vagy CLOSE döntést rögzít indoklással: `review`-ként, `Kézi` szereppel kerül a döntési naplóba, majd `review_result`-ként megy a PM-nek, aki LLM nélkül, a szokásos determinisztikus méretezéssel ad `SELL` megbízást az Executionnek. A lezárás után a `make run-job job=evaluate` csinál belőle tanulságot.
 
-**Indítás.** A **▶ Ötletgenerálás** egy `scan_trigger`-t küld a Researchnek; a mellette lévő választóval (`POST /api/scan?risk_bucket=N`) a scan egy kockázati bucketre fókuszál. A **🔍 Minden pozíció review** egy `review_trigger`-t küld a PM-nek: ez a napi review azonnal, vagyis a függő megbízások, majd minden nyitott pozícióra Research-review, és REDUCE / CLOSE esetén SELL. A **＋ Saját ötlet** kézi ötletet ad be (ticker és tézis, opcionálisan háttér): a dashboard feloldja IBKR conidra, `Kézi` szereppel a döntési naplóba írja, majd `idea`-ként a PM-nek küldi, aki ugyanúgy challenge-eli, mint a Research ötleteit. Minden indítás csak PAPER számlán működik, és egyszerre csak egy folyamat futhat.
+**Indítás.** A **▶ Ötletgenerálás** egy `scan_trigger`-t küld a Researchnek; a tőle jobbra lévő választóval (`POST /api/scan?risk_bucket=N`) a scan egy kockázati bucketre fókuszál. A **🔍 Minden pozíció review** egy `review_trigger`-t küld a PM-nek: ez a napi review azonnal, vagyis a függő megbízások, majd minden nyitott pozícióra Research-review, és REDUCE / CLOSE esetén SELL. A **＋ Saját ötlet** kézi ötletet ad be (ticker és tézis, opcionálisan háttér): a dashboard feloldja IBKR conidra, `Kézi` szereppel a döntési naplóba írja, majd `idea`-ként a PM-nek küldi, aki ugyanúgy challenge-eli, mint a Research ötleteit. Minden indítás csak PAPER számlán működik, és egyszerre csak egy folyamat futhat.
 
 **Élő nézet.** Felül a pipeline-sáv (Research → PM → Execution) mutatja, ki dolgozik, ki adta át a munkát és vár, ki végzett; az éleken az átadott ötletek és megbízások látszanak, aktív átadásnál animálva. Alatta agentenként követhető, mit csinál éppen az LLM: keresések, tool-hívások és eredményeik, köztes szöveg és összefoglalt gondolatmenet (az `agent_activity` táblából). Mellette a döntések szerepkör-sávos gráfon jelennek meg, ahogy születnek.
 
@@ -152,7 +152,7 @@ A dashboard a DB-t csak olvassa. Négy írási művelete van: a scan, a napi rev
 
 ### Jaeger (<http://localhost:16686>)
 
-Trace-ek: A2A-hívások, `invoke_agent` (modell, tokenek, turnök), `execute_tool` (WebSearch, MCP), HTTP. A dashboard minden folyamatnál Jaeger-linket ad (ugyanaz a `trace_id`), amíg a Jaeger még tárolja a trace-t.
+Trace-ek: A2A-hívások, `invoke_agent` (modell, tokenek, turnök), `execute_tool` (WebSearch, MCP), HTTP. A dashboard minden folyamatnál Jaeger-linket ad (ugyanaz a `trace_id`). Tárolás: Badger a `jaeger-data` volume-on (`infra/compose/jaeger/config.yaml`), 30 napig, a restartot túléli.
 
 ### CLI
 
@@ -401,7 +401,7 @@ flowchart TB
         dashboard["dashboard<br/>:8080"]
         mcp["mcp-ibkr<br/>csak olvasó IBKR-toolok"]
         facade["ibkrfacade<br/>REST az IB Gateway fölött"]
-        jaeger["Jaeger<br/>trace, memóriában"]
+        jaeger["Jaeger<br/>trace, Badger, 30 nap"]
     end
 
     pm -- "jelent" --> human
@@ -415,7 +415,7 @@ flowchart TB
 
 Jelentési vonal: a Research és az Execution a Portfolio Managernek, a PM az embernek (Mihály) jelent. Az ember nem hagy jóvá egyenként megbízást (tech demo, paper számla), csak a szabályok, skillek és promptok módosítását. A tervezett egységek az `org.yaml`-ban már szerepelnek, de még nincs pozíciójuk.
 
-A támogató szolgáltatások nem szerepek, hanem infrastruktúra. A `knowledge` a tudásbázis egyetlen gazdája: REST-en ír, az agenteknek MCP-n csak olvasást ad; az `agent_activity` az élő nézetet szolgálja, best-effort, nem memória. A scheduler `evaluate` jobja a döntés-kiértékelő: a lezárt pozíciók realizált hozamát a fill-ekből számolja (benchmark nélkül), és `decision_outcome`-ként a naplóba és a Researchnek küldi. Az ibkrfacade külön repó, paper/live védelemmel és idempotens orderrel. A Jaeger memóriában tárol, ezért restartkor elvész; az audit forrása a Postgres.
+A támogató szolgáltatások nem szerepek, hanem infrastruktúra. A `knowledge` a tudásbázis egyetlen gazdája: REST-en ír, az agenteknek MCP-n csak olvasást ad; az `agent_activity` az élő nézetet szolgálja, best-effort, nem memória. A scheduler `evaluate` jobja a döntés-kiértékelő: a lezárt pozíciók realizált hozamát a fill-ekből számolja (benchmark nélkül), és `decision_outcome`-ként a naplóba és a Researchnek küldi. Az ibkrfacade külön repó, paper/live védelemmel és idempotens orderrel. A Jaeger a trace-eket 30 napig őrzi (Badger, `jaeger-data` volume); az audit forrása a Postgres.
 
 ### Pozíciók (UML)
 

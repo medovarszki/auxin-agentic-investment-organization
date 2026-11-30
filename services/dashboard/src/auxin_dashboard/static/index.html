@@ -23,7 +23,8 @@
   nav button { border: 1px solid transparent; background: none; color: var(--muted); padding: 6px 10px;
                border-radius: 6px; cursor: pointer; font: inherit; }
   nav button.on { color: var(--text); border-color: var(--line); background: var(--bg); }
-  #scan { margin-left: auto; }
+  .scan-grp { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+  #refresh.icon { font-size: 16px; line-height: 1; padding: 4px 8px; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
            padding: 16px; width: min(560px, calc(100vw - 32px)); }
   dialog::backdrop { background: rgba(0, 0, 0, .4); }
@@ -161,6 +162,14 @@
   .ag .kv > span:nth-child(odd) { color: var(--muted); }
   .skill { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; font-size: 12px; margin: 4px 0; }
   .skill button { white-space: nowrap; }
+  .graph .node[data-pos] { cursor: pointer; } .graph .node.sel rect { stroke: var(--accent); stroke-width: 3; }
+  #pos-detail { margin: 12px 0 4px; } #pos-detail .ag { border-color: var(--accent); }
+  .how { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; background: var(--bg); }
+  .how > summary { cursor: pointer; padding: 8px 10px; display: grid; grid-template-columns: 28px 1fr; gap: 2px 8px; }
+  .how > summary .n { grid-row: span 2; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .how > summary .d { font-size: 12px; color: var(--muted); }
+  .how > .doc { padding: 0 12px 10px 46px; border-top: 1px solid var(--line); }
+  @media (max-width: 480px) { .how > .doc { padding-left: 12px; } }
   .big { font-size: 20px; font-variant-numeric: tabular-nums; }
   #doc-dlg { width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
   .doc { font-size: 13px; } .doc h2, .doc h3, .doc h4, .doc h5 { font-size: 14px; margin: 14px 0 6px; }
@@ -182,15 +191,14 @@
     <button data-tab="decisions">Döntési napló</button>
     <button data-tab="agents">Agentek</button>
     <button data-tab="tasks">Taszkok</button>
-    <button data-tab="outcomes">Eredmények</button>
   </nav>
+  <span class="scan-grp"><button id="scan" class="small primary">▶ Ötletgenerálás</button>
   <select id="scan-bucket" class="small" title="Melyik kockázati bucketből keressen jelölteket a Research">
     <option value="">bármelyik bucket</option><option value="1">1 · stabil</option><option value="2">2 · mérsékelt</option>
-    <option value="3">3 · növekedési</option><option value="4">4 · spekulatív</option></select>
-  <button id="scan" class="small primary">▶ Ötletgenerálás</button>
+    <option value="3">3 · növekedési</option><option value="4">4 · spekulatív</option></select></span>
   <button id="review" class="small primary">🔍 Minden pozíció review</button>
   <button id="idea-add" class="small primary">＋ Saját ötlet</button>
-  <button id="refresh" class="small">Frissítés</button>
+  <button id="refresh" class="small icon" title="Frissítés" aria-label="Frissítés">⟳</button>
 </header>
 <dialog id="idea-dlg">
   <form method="dialog" id="idea-form">
@@ -629,55 +637,45 @@ const POS_NAME = {research: "Research", "portfolio-manager": "Portfolio Manager"
 const posName = id => POS_NAME[id] || id;
 const ACCESS = {none: "nincs", read: "olvas", read_write: "olvas és ír"};
 const RIGHT = {decides: ["dönt", "good"], proposes: ["javasol", ""], checks: ["ellenőriz", "warn"], executes: ["végrehajt", "good"]};
-const APPROVES = {skill_change: "skill", rule_change: "szabály", prompt_change: "prompt"};
 
-// Org chart: the reporting tree (human on top), then the planned units, dashed.
+// Org chart: the active positions side by side, on one level (none supervises the others; Mihály, 2026-11-30).
 function orgSvg(o) {
-  const positions = o.units.flatMap(u => u.positions.map(p => ({...p, unit: u})));
-  const kids = id => positions.filter(p => p.reports_to === id);
-  const NW = 196, NH = 56, GX = 24, GY = 44, pos = {};
-  let leaf = 0, depth = 0;
-  const place = (id, d) => {
-    const ch = kids(id).map(c => place(c.id, d + 1));
-    const x = ch.length ? (ch[0] + ch[ch.length - 1]) / 2 : leaf++;
-    pos[id] = {x, d};
-    depth = Math.max(depth, d);
-    return x;
-  };
-  place("human", 0);
-  const planned = o.units.filter(u => !u.positions.length);
-  const cols = Math.max(leaf, planned.length), W = cols * (NW + GX) + GX;
-  const X = x => GX + (x + (cols - leaf) / 2) * (NW + GX), Y = d => 16 + d * (NH + GY);
-  const box = (x, y, cls, attr, title, sub) => `<g class="node ${cls}" ${attr}><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="8"></rect>
-    <text x="${x + NW / 2}" y="${y + 23}" text-anchor="middle" font-weight="600">${esc(title)}</text>
-    <text class="muted" x="${x + NW / 2}" y="${y + 41}" text-anchor="middle">${esc(sub)}</text></g>`;
-  let svg = "";
-  for (const p of positions) {
-    const a = pos[p.reports_to], b = pos[p.id];
-    if (!a || !b) continue;
-    const x1 = X(a.x) + NW / 2, y1 = Y(a.d) + NH, x2 = X(b.x) + NW / 2, y2 = Y(b.d), my = (y1 + y2) / 2;
-    svg += `<path class="edge" d="M${x2},${y2} V${my} H${x1} V${y1}"></path>`;
-  }
-  const act = o.units.filter(u => u.positions.length);
-  for (const u of act) {
-    const ps = u.positions.map(p => pos[p.id]).filter(Boolean);
-    const x0 = Math.min(...ps.map(p => X(p.x))) - 12, x1 = Math.max(...ps.map(p => X(p.x))) + NW + 12;
-    const y0 = Math.min(...ps.map(p => Y(p.d))) - 22, y1 = Math.max(...ps.map(p => Y(p.d))) + NH + 10;
-    svg += `<rect class="unit" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="10"></rect>
-      <text class="muted" x="${x0 + 8}" y="${y0 + 14}">${esc(u.name)}</text>`;
-  }
-  svg += box(X(pos.human.x), Y(0), "", "", posName("human"),
-    `jóváhagy: ${(o.human.approves || []).map(a => APPROVES[a] || a).join(", ")}`);
-  for (const p of positions) {
-    const d = p.descriptor, llm = d.kind !== "deterministic";
-    svg += box(X(pos[p.id].x), Y(pos[p.id].d), "good", `data-pos="${esc(p.id)}"`, posName(p.id),
-      llm ? `LLM · ${d.model} · ${d.skills.length} skill` : "determinisztikus (nem AI)");
-  }
-  const py = Y(depth + 1) + 10;
-  if (planned.length) svg += `<text class="muted" x="${GX}" y="${py - 8}">Tervezett egységek (még nincs pozíciójuk)</text>`;
-  planned.forEach((u, i) => { svg += box(GX + i * (NW + GX), py, "plan", "", u.name, "tervezett"); });
-  const H = py + (planned.length ? NH + 12 : 0);
+  const positions = o.units.flatMap(u => u.positions);
+  const NW = 196, NH = 56, GX = 24, W = positions.length * (NW + GX) + GX, H = NH + 32;
+  const svg = positions.map((p, i) => {
+    const d = p.descriptor, x = GX + i * (NW + GX), y = 16;
+    const sub = d.kind !== "deterministic" ? `LLM · ${d.model} · ${d.skills.length} skill` : "determinisztikus (nem AI)";
+    return `<g class="node good" data-pos="${esc(p.id)}"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="8"></rect>
+      <text x="${x + NW / 2}" y="${y + 23}" text-anchor="middle" font-weight="600">${esc(posName(p.id))}</text>
+      <text class="muted" x="${x + NW / 2}" y="${y + 41}" text-anchor="middle">${esc(sub)}</text></g>`;
+  }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Szervezeti ábra">${svg}</svg>`;
+}
+
+// The selected position's working basis: what it runs on, in the order it uses it. LLM agent: the role prompt,
+// then each skill (SKILL.md: when to use it in the summary, the full procedure inside), then the task prompts.
+// Deterministic agent: its PROCEDURE.md, the rules its code enforces.
+function howItWorks(p) {
+  const d = p.descriptor, llm = d.kind !== "deterministic";
+  const item = (n, title, desc, body, open) => `<details class="how"${open ? " open" : ""}><summary><span class="n">${n}</span>
+    <b>${title}</b><span class="d">${esc(desc)}</span></summary><div class="doc">${md(body)}</div></details>`;
+  let n = 0;
+  const parts = llm ? [
+    p.instructions ? item("§", "Szerep-prompt (CLAUDE.md)", "A munkaköri leírás: feladatok, szabályok, kimenet. Minden taszkban érvényes.", p.instructions) : "",
+    p.skills.length ? `<h3>Skillek – a munka eljárásrendjei, a használat sorrendjében</h3>` : "",
+    ...p.skills.map(s => item(++n, `skill: ${esc(s.name)}`, s.description, s.body)),
+    Object.keys(p.prompts).length ? `<h3>Feladat-promptok – egy-egy taszk (üzenet) indításakor kapja</h3>` : "",
+    ...Object.entries(p.prompts).map(([k, v]) => item("▸", `feladat: ${esc(k)}`, `prompts/${k}.md`, v)),
+  ] : [p.procedure ? item("§", "Működési rend (PROCEDURE.md)", "Kód hajtja végre, LLM nélkül.", p.procedure, true)
+    : none("Nincs leírt működési rendje.")];
+  return `<div class="ag"><h2>Mi alapján dolgozik: ${esc(posName(p.id))}
+      <span class="tag ${llm ? "good" : ""}">${llm ? `LLM · ${esc(d.model)}` : "determinisztikus"}</span></h2>
+    <div>${esc(d.role)}</div>
+    <p class="muted" style="font-size:12px;margin:6px 0">${llm
+      ? `Az agent a szerep-promptot mindig megkapja; a skilleket a Claude Agent SDK tölti be, a leírásuk alapján választ közülük. Kattints egy sorra a teljes szövegért.`
+      : `Nem AI: a lépéseit és ellenőrzéseit kód hajtja végre, mindig ugyanúgy.`}
+      Forrás: <span class="mono">${esc(p.agent)}/</span></p>
+    ${parts.join("")}</div>`;
 }
 
 function positionCard(p) {
@@ -690,6 +688,7 @@ function positionCard(p) {
     <h2>${esc(posName(p.id))} <span class="tag ${llm ? "good" : ""}">${llm ? `LLM · ${esc(d.model)}` : "determinisztikus"}</span>
       <span class="muted" style="font-weight:400;font-size:13px">jelent: ${esc(posName(p.reports_to))}</span></h2>
     <div>${esc(d.role)}</div>
+    <button class="small" data-pos="${esc(p.id)}" style="margin-top:6px">Mi alapján dolgozik? →</button>
     <h3>Skillek (eljárásrendek) · kattints a teljes szövegért</h3>
     ${p.skills.map((s, i) => `<div class="skill"><button class="small" data-skill="${esc(p.id)}/${i}">${esc(s.name)}</button>
       <span class="muted">${esc(s.description)}</span></div>`).join("")
@@ -725,7 +724,7 @@ const RULE_LABEL = {asset_class: "eszközosztály nem engedélyezett", currency:
   NOT_PAPER_ACCOUNT: "nem paper számla", BROKER_ERROR: "broker hiba"};
 
 const views = {
-  async org() {
+  async org(selected) {
     const o = await api("/api/org");
     const positions = o.units.flatMap(u => u.positions);
     const dr = o.decision_rights || {actors: [], decisions: []};
@@ -738,7 +737,8 @@ const views = {
     $view.innerHTML = `<p class="lede">A szervezet úgy, ahogy le van írva: egységek, pozíciók, munkaköri leírások, skillek és döntési jogok.
         <span class="muted">Forrás: <span class="mono">org/org.yaml</span>, <span class="mono">agents/&lt;név&gt;/agent.yaml</span>, <span class="mono">SKILL.md</span> –
         ugyanazok a fájlok, amelyekből az agentek futnak. Módosítani csak emberi jóváhagyással lehet.</span></p>
-      <div class="graph"><div class="graph-bar muted">Szervezeti ábra és jelentési vonalak – kattints egy pozícióra a munkaköri leírásához</div>${orgSvg(o)}</div>
+      <div class="graph"><div class="graph-bar muted">Szervezeti ábra – kattints egy pozícióra: alatta megjelenik, mi alapján dolgozik</div>${orgSvg(o)}</div>
+      <div id="pos-detail"></div>
       <h2>Pozíciók</h2><div class="ag-grid">${positions.map(positionCard).join("")}</div>
       <h2>Döntési jogok</h2>
       <p class="muted" style="margin:0 0 8px">Ki miben dönt. A „Szabálykapu” nem AI: a befektetési politikát kód kényszeríti ki a Portfolio Manager döntése után.</p>
@@ -763,12 +763,19 @@ const views = {
         {h: "Fogadja", f: ([, f]) => who(f.to, "döntési napló")},
       ], Object.entries(flows).sort((a, b) => !a[1].from.length - !b[1].from.length))}`;
     const byId = Object.fromEntries(positions.map(p => [p.id, p]));
-    $view.querySelectorAll("[data-pos]").forEach(g => g.addEventListener("click", () => {
-      const card = document.getElementById(`pos-${g.dataset.pos}`);
+    const select = (id, scroll) => {
+      const p = byId[id];
+      if (!p) return;
+      $view.querySelectorAll(".node[data-pos]").forEach(g => g.classList.toggle("sel", g.dataset.pos === id));
       $view.querySelectorAll(".ag.hl").forEach(c => c.classList.remove("hl"));
-      card.classList.add("hl");
-      card.scrollIntoView({behavior: "smooth", block: "start"});
-    }));
+      document.getElementById(`pos-${id}`).classList.add("hl");
+      const box = document.getElementById("pos-detail");
+      box.innerHTML = howItWorks(p);
+      history.replaceState(null, "", `#org/${id}`);  // linkable, without a re-render
+      if (scroll) box.scrollIntoView({behavior: "smooth", block: "start"});
+    };
+    $view.querySelectorAll("[data-pos]").forEach(g => g.addEventListener("click", () => select(g.dataset.pos, true)));
+    select(byId[selected] ? selected : positions[0].id, false);
     $view.querySelectorAll("[data-skill]").forEach(b => b.addEventListener("click", () => {
       const [id, i] = b.dataset.skill.split("/"), s = byId[id].skills[i];
       showDoc(`${posName(id)} · skill: ${s.name}`, s.body);

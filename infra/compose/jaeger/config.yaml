@@ -1,0 +1,45 @@
+# Jaeger v2 (2.20.0) with Badger storage on the jaeger-data volume, so traces survive a restart (Mihály, 2026-11-30).
+# Based on the upstream cmd/jaeger/config-badger.yaml (v2.20.0): no archive store, no health check, 30-day TTL.
+# Badger writes under /tmp, the image's own volume path (mode 1777): the non-root user (10001) can write it.
+service:
+  extensions: [jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+
+extensions:
+  jaeger_query:
+    storage:
+      traces: badger_store
+    grpc:
+      endpoint: 0.0.0.0:16685
+    http:
+      endpoint: 0.0.0.0:16686
+
+  jaeger_storage:
+    backends:
+      badger_store:
+        badger:
+          directories:
+            keys: /tmp/jaeger/keys
+            values: /tmp/jaeger/values
+          ephemeral: false
+          ttl:
+            spans: 720h  # 30 days
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: badger_store
