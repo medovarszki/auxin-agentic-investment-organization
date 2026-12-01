@@ -24,6 +24,8 @@ class DecisionKind(StrEnum):
     FILL = "fill"
     REVIEW = "review"
     DECISION_OUTCOME = "decision_outcome"
+    RISK_ALERT = "risk_alert"  # a broken risk limit (soft or hard), from the daily Risk run
+    RISK_REJECT = "risk_reject"  # the Risk function vetoed a BUY (pre-trade)
 
 
 REJECTION_KINDS = (DecisionKind.IDEA_REJECT, DecisionKind.PROPOSAL_REJECT)
@@ -91,6 +93,24 @@ class Activity(_Model):
     name: str | None = None  # the tool's name for tool_use / tool_result
     text: str = ""  # truncated
     is_error: bool = False
+
+
+class RiskSnapshot(_Model):
+    """One run of the Risk function: the portfolio's measures (VaR, ES, beta, drawdown, …) and the broken limits.
+    A time series, not a portfolio mirror: the NAV peak (drawdown) and, later, the VaR backtest come from it."""
+
+    id: UUID = Field(default_factory=uuid4)
+    nav: float
+    var_pct: float
+    es_pct: float
+    beta: float
+    drawdown_pct: float
+    risk_off: bool
+    measures: dict[str, Any]  # auxin_schemas.risk.measure() output
+    breaches: list[dict[str, Any]] = Field(default_factory=list)
+    reductions: list[dict[str, Any]] = Field(default_factory=list)
+    trace_id: str | None = None
+    task_id: str | None = None
 
 
 class Written(_Model):

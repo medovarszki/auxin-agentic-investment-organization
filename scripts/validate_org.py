@@ -18,6 +18,7 @@ EXTERNAL_PRODUCERS = {
     "review_trigger": "scheduler",
     "execute_pending": "scheduler",
     "decision_outcome": "scheduler",  # its evaluate job (the decision evaluator, 6.5)
+    "risk_trigger": "scheduler",  # its risk job (15:00)
 }
 
 

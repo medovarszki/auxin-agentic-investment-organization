@@ -19,8 +19,10 @@ from fastapi import FastAPI, Query
 from mcp.server import MCPServer
 
 from auxin_knowledge import repo
-from auxin_knowledge.db import ActivityRow, CompanyNoteRow, Decision, LessonRow, make_engine
-from auxin_schemas.knowledge import Activity, CompanyNote, DecisionKind, DecisionRecord, Lesson, Written
+from auxin_knowledge.db import ActivityRow, CompanyNoteRow, Decision, LessonRow, RiskSnapshotRow, make_engine
+from auxin_schemas.knowledge import (
+    Activity, CompanyNote, DecisionKind, DecisionRecord, Lesson, RiskSnapshot, Written,
+)
 
 log = logging.getLogger("auxin.knowledge")
 MIGRATIONS = Path(__file__).parent / "migrations" / "alembic.ini"
@@ -106,6 +108,18 @@ async def post_activity(steps: list[Activity]) -> dict:
     for step in steps:
         await repo.write(engine, ActivityRow, step)
     return {"written": len(steps)}
+
+
+@api.post("/risk-snapshots", status_code=201)
+async def post_risk_snapshot(snapshot: RiskSnapshot) -> Written:
+    return _logged("risk_snapshots", await repo.write(engine, RiskSnapshotRow, snapshot))
+
+
+@api.get("/risk-snapshots")
+async def get_risk_snapshots(days: int | None = None, limit: int = Query(default=100, le=1000)) -> dict:
+    """The Risk function's runs (newest first) and the highest NAV it ever recorded."""
+    return {"snapshots": await repo.risk_snapshots(engine, days=days, limit=limit),
+            "peak_nav": await repo.peak_nav(engine)}
 
 
 @api.get("/decisions")

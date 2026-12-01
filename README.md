@@ -32,7 +32,8 @@ flowchart LR
     PM -- "vételi / eladási megbízás" --> E["🧾 Execution<br/>végrehajtja"]
     E -- "megbízás" --> B(["Broker (IBKR)<br/>demo számla"])
     E -. "teljesülés" .-> N[("Közös napló<br/>és tudásbázis")]
-    R & PM -. "minden döntés" .-> N
+    RK["🛡️ Risk<br/>méri és megvétózza"] -. "vételi vétó, kényszerített csökkentés" .-> PM
+    R & PM & RK -. "minden döntés" .-> N
     N -. "tanulságok" .-> R
 ```
 
@@ -41,8 +42,9 @@ flowchart LR
 | **Research** | AI-ágens (Claude Sonnet 5.5) | Minden futtatáskor (`scan`) átnézi a piacot: híreket, jegybanki döntéseket, makroadatokat, gyorsjelentéseket, a piaci hangulatot és a domináns narratívákat. Naponta legfeljebb 3 befektetési ötletet küld a PM-nek, datált, ellenőrzött forrásokkal. Délután, a napi felülvizsgálatkor egyenként újraértékeli az összes nyitott pozíciót (tartás, csökkentés vagy zárás); csökkentés vagy zárás esetén eladási megbízás születik. A kiértékeléskor a lezárt pozíciók tényleges hozamából (ezt a rendszer számolja ki) tanulságot ír, amelyet a következő döntéseinél figyelembe vesz. |
 | **Portfolio Manager** | AI-ágens (Claude Opus 5.5) + kódba írt szabálykapu | Minden ötletet a portfólió ismeretében megtámad: belefér-e (van-e szabad pénz, nem duplázza-e meg ugyanazt a fogadást, van-e hely az adott kockázati kategóriában), és csak utána kutat. Dönt: **vétel** saját javaslattal (célár, időtáv, kockázatok, források, meggyőződés 1–5) vagy **elutasítás** indoklással. Amit elfogad, abból a kód megbízást méretez. |
 | **Execution** | Determinisztikus program, nem AI | Ellenőrzi a megbízást (demo számla-e, egyezik-e a PM döntésével, van-e friss ár), és leadja a brokernél, csak kereskedési időben: zárt piacnál a megbízás függőben marad, és a napi felülvizsgálat elején megy ki. |
+| **Risk** | Determinisztikus program, nem AI; független, a CEO-nak (human) jelent | Naponta 15:00-kor méri a portfólió kockázatát: VaR és Expected Shortfall (historical simulation, 250 nap), béta a SPY-hoz, korreláló pozíciók, drawdown. Minden limitsértésről riasztást ír, a pozíciót érintőt a délutáni review is megkapja. Kemény sértésnél maga dönt csökkentésről vagy zárásról. Minden vétel előtt megnézi, hogyan változna a kockázat, és ha limitet sértene, megvétózza. |
 
-Szándékosan **két különböző AI-modell** dolgozik a két ágensben: így az ötletet más „gondolkodásmód” vizsgálja felül, mint amelyik kitalálta.
+Szándékosan **két különböző AI-modell** dolgozik a két ágensben: így az ötletet más „gondolkodásmód” vizsgálja felül, mint amelyik kitalálta. A kockázatkezelés pedig nem a befektetési döntéshozónak jelent: a Risk független, a PM nem írhatja felül.
 
 ### Szabályok ("befektetési politika")
 
@@ -52,10 +54,22 @@ Szándékosan **két különböző AI-modell** dolgozik a két ágensben: így a
 - Szektor (iparág) ≤ 25% NAV (IBKR `industry`, csak részvények; az ETF-ekre szektorlimit nincs).
 - Kockázati bucket ≤ 25% NAV bucketenként (részvény és ETF): 1 stabil, 2 mérsékelt, 3 növekedési, 4 spekulatív; a besorolás a PM ítélete, a vételi orderrel a naplóba kerül; a szabály előtt vett pozíció nem számít bele. A kézi scan egy bucketre fókuszálhat (`scan_trigger` payload `risk_bucket`, `make scan bucket=N`, dashboard-választó): a Research ilyenkor csak az abba illő jelöltet javasol, ugyanazzal a definícióval, mint a PM (`risk-bucket` skill `## Buckets` része, a Research image-be másolva); a piaci összkép nem szűkül, és a végleges besorolást továbbra is a PM adja.
 - Megbízás: csak szabad cash, nincs tőkeáttétel; market order, DAY; csak paper (`DU…`) számla. Megbízás előtt nincs emberi jóváhagyás (tech demo, paper számla); élő számlánál újra kötelező.
-- Review: minden nyitott pozíció minden nap; CLOSE = a teljes pozíció, REDUCE = lefelé kerekítve (jelenlegi súly − cél-súly) × NAV / ár, legalább 1 db. Nincs veszteség-trigger és stop-loss.
+- Review: minden nyitott pozíció minden nap; CLOSE = a teljes pozíció, REDUCE = lefelé kerekítve (jelenlegi súly − cél-súly) × NAV / ár, legalább 1 db. Stop-loss nincs: a Research nem ad el pusztán árfolyamesés miatt; a kemény veszteségkorlát a Risk-é (lent).
+- Kockázati limitek (`risk`, Mihály, 2026-12-01; [`docs/RISK.md`](docs/RISK.md)), % NAV, historical simulation, 250 nap, a cash kockázatmentes:
+
+  | Mutató | Soft: riasztás és vételi vétó | Kemény: a Risk maga cselekszik |
+  |---|---|---|
+  | VaR 95%, 1 nap | 2,0% | 2,5%: csökkentés a 2,0% 90%-áig |
+  | ES 97,5%, 1 nap | 3,0% | 3,75%: csökkentés a 3,0% 90%-áig |
+  | Béta (SPY) | 1,3 | – |
+  | Korreláló pozíciók (ρ > 0,8) együttes súlya | 20% | 25%: a legnagyobb tag csökken a 20% 90%-áig |
+  | Portfólió-drawdown a csúcstól | 10% | 15%: risk-off, nincs új vétel |
+  | Pozíció-drawdown a bekerülési ártól | 20% (a review-ba kerül) | 30%: CLOSE |
+
+  A kényszerített csökkentés a legnagyobb kockázati hozzájárulású pozícióból vesz el 1% NAV-onként, újramérve. A Risk vétója nem indít cooldownt; eladást nem vétóz. Ha a Risk nem válaszol, nincs vétel (fail closed).
 - Újrajavaslás (`rejections.revisit`): nincs visszadobási kör, a PM elutasítása végleges, a papír csak új ötletként jöhet újra. Az érdemi elutasítás (`reject_basis: thesis`) 30 napos cooldownt indít az instrumentumra; 60 napon belüli második elutasítás után 60 nap. Cooldownban a Research csak `revisit` blokkal javasolhatja újra (a legutóbbi elutasított ötlet id-ja, mi változott, legalább 1, ismételtnél 2 forrás az elutasítás napja utánról); ennek hiányában a runtime a PM előtt kiszűri (a scan artifactjában `skipped`). Így egy hirtelen fordulat után másnap is visszajöhet, de változatlan piacon nem ismétlődik naponta ugyanaz az ötlet. A PM megkapja az előző elutasítást (`prior_rejection`: ok, `reconsider_if`). Nem indít cooldownt: a determinisztikus előszűrés és a csak adathiány miatti elutasítás (`reject_basis: data`, pl. nincs élő ár). A kézi ötletre a szűrő nem vonatkozik, de a PM azt is az előző elutasításhoz méri.
 - Feedback: lezárt egy pozíció, ha az eladások kiadják a vett mennyiséget; hozam = (bevétel − költség − jutalék) / költség, benchmark nélkül.
-- Napló és változtatás: minden döntés indoklással együtt a közös naplóba kerül; szabályt, eljárást, skillt vagy ágens-utasítást (promptot) egyelőre csak ember módosíthat, Mihály jóváhagyásával.
+- Napló és változtatás: minden döntés indoklással együtt a közös naplóba kerül; szabályt, eljárást, skillt vagy ágens-utasítást (promptot) egyelőre csak ember módosíthat, a CEO (human) jóváhagyásával.
 
 Ezeket a szabályokat nem az AI-ra bízzuk, hanem **kód kényszeríti ki**: ha egy döntés sértené valamelyiket, nem lesz belőle megbízás.
 
@@ -63,10 +77,11 @@ Ezeket a szabályokat nem az AI-ra bízzuk, hanem **kód kényszeríti ki**: ha 
 
 A böngészőben futó irányítópulton bárki követheti a szervezet működését:
 
-- **Szervezet:** szervezeti ábra (a három pozíció egy szinten, egymás mellett); egy pozíciót kiválasztva „Mi alapján dolgozik” panel (szerep-prompt, a skillek leírása és teljes szövege a használat sorrendjében, feladat-promptok; az Executionnél a kódban futó működési rend, `PROCEDURE.md`); pozíciónként munkaköri leírás (szerep, eszközök, üzenetek, jogosultságok), a döntési jogok mátrixa és a hozzáférések.
+- **Szervezet:** szervezeti ábra (felül a CEO (human), alatta egy szinten, egymás mellett a négy pozíció: Research, Portfolio Manager, Execution, Risk); egy pozíciót kiválasztva „Mi alapján dolgozik” panel (szerep-prompt, a skillek leírása és teljes szövege a használat sorrendjében, feladat-promptok; az Executionnél és a Risknél a kódban futó működési rend, `PROCEDURE.md`; a CEO-nál a jóváhagyási és döntési jogai, a neki jelentő pozíciók és a dashboardos beavatkozások); pozíciónként munkaköri leírás (szerep, eszközök, üzenetek, jogosultságok), a döntési jogok mátrixa és a hozzáférések.
 - **Politika:** a befektetési szabályok olvasható formában, az élő portfólió limit-kihasználtságával (pozíció, iparág, kockázati kategória, cash), és azzal, melyik ellenőrzési pont kényszeríti ki őket.
+- **Risk:** a legutóbbi kockázatmérés (VaR, ES, béta, drawdown, effektív pozíciószám) a soft és kemény limitekhez mérve; idősor-grafikonok (VaR / ES, drawdown, NAV a limitvonalakkal); stressztesztek (S&P −5 / −10 / −20% a bétán át, és öt múltbeli válság a mai portfólióra: 2008, 2018 Q4, 2020, 2022, 2025 április); pozíciónként volatilitás, kockázati hozzájárulás és likviditás (a napi forgalom hányada, likvidálási napok); VaR-backtest (túllépések, Kupiec-teszt, Basel-zóna); a PM kockázati besorolásának ellenőrzése a tényleges volatilitással; vétó- és sértésstatisztika, a sértések kora; adatminőség és a futások állapota; a Risk döntései és a korábbi mérések.
 - **Portfólió élőben:** vagyon, szabad pénz, pozíciók, súlyok, nyereség/veszteség.
-- **Élő nézet:** felül egy futószalag-sáv mutatja, ki dolgozik éppen (Research → PM → Execution), ki adta át a munkát és vár, ki végzett; alatta ágensenként látszik, mit csinál és mit „gondol” éppen az AI (keresések, olvasott források, köztes következtetések).
+- **Élő nézet:** felül egy futószalag-sáv mutatja, ki dolgozik éppen (Research → PM → Risk → Execution), ki adta át a munkát és vár, ki végzett; alatta ágensenként látszik, mit csinál és mit „gondol” éppen az AI (keresések, olvasott források, köztes következtetések).
 - **Ötletmenedzser:** minden ötlet, elfogadott és elutasított, kattintható folyamatábrával; egy ötlet teljes története visszajátszható.
 - **Agentek nézet:** munkatársanként az elmúlt 7 / 14 / 30 nap: hány feladatot végzett és milyen eredménnyel, milyen döntéseket hozott, mennyi AI-erőforrást használt, mely eszközöket használta a leggyakrabban.
 - **Döntési napló, lezárt pozíciók és tanulságok** szűrhető listában.
@@ -84,7 +99,7 @@ Az emberi beavatkozás lehetőségei (mind csak a demo számlán):
 
 # Technikai leírás
 
-- A szerepeket Claude-alapú LLM-agentek (Research: Sonnet 5.5, Portfolio Manager: Opus 5.5) és determinisztikus szolgáltatások töltik be.
+- A szerepeket Claude-alapú LLM-agentek (Research: Sonnet 5.5, Portfolio Manager: Opus 5.5) és determinisztikus szolgáltatások (Execution, Risk) töltik be.
 - Minden szerep külön Docker containerben fut.
 - Az agentek A2A 1.0 protokollon kommunikálnak.
 - Minden feladat egy közös Postgres task store-ba kerül, így a működés auditált.
@@ -119,7 +134,9 @@ Kézi indítás és ellenőrzés:
 make scan                  # egy napi scan (vételi hurok); ugyanez a dashboardon: ▶ Ötletgenerálás, élő nézettel
 make scan bucket=3         # scan egy kockázati bucketre fókuszálva (1 stabil … 4 spekulatív): csak onnan jön ötlet
 make review                # napi review (függő megbízások, pozíciónkénti újraértékelés, eladás)
-make run-job job=evaluate  # egy scheduler-job most (scan | review | evaluate)
+make risk                  # kockázatmérés most (VaR, ES, béta, drawdown), riasztás, kemény sértésnél csökkentés
+make risks                 # a Risk mérései
+make run-job job=evaluate  # egy scheduler-job most (scan | risk | review | evaluate)
 make execute-pending       # zárt piac miatt függő megbízások leadása
 make tasks                 # a közös task tábla
 make decisions             # a döntési napló
@@ -134,7 +151,7 @@ make egress-test           # example.com tiltva, api.anthropic.com átmegy
 
 ### Dashboard (<http://localhost:8080>)
 
-**Szervezet.** A szervezet a leíróiból rajzolva (`GET /api/org`: `org/org.yaml`, `agents/<név>/agent.yaml`, `SKILL.md`, `CLAUDE.md`, `prompts/`, `PROCEDURE.md`; a dashboard image-be másolva, `AUXIN_ORG_ROOT`): szervezeti ábra, a kiválasztott pozíció működési alapja (`#org/<agent>`), pozíció-kártyák (a skillek és promptok teljes szövege kattintásra), döntési jogok (`org.yaml` `decision_rights`), hozzáférések, átadások.
+**Szervezet.** A szervezet a leíróiból rajzolva (`GET /api/org`: `org/org.yaml`, `agents/<név>/agent.yaml`, `SKILL.md`, `CLAUDE.md`, `prompts/`, `PROCEDURE.md`; a dashboard image-be másolva, `AUXIN_ORG_ROOT`): szervezeti ábra (felül a CEO (human) az `org.yaml` `human` részéből, alatta az aktív pozíciók), a kiválasztott pozíció működési alapja (`#org/<agent>`, a CEO-é `#org/human`), pozíció-kártyák (elöl a CEO-é: jóváhagyások, döntési jogok, közvetlen beosztottak) (a skillek és promptok teljes szövege kattintásra), döntési jogok (`org.yaml` `decision_rights`), hozzáférések, átadások.
 
 **Politika.** A `portfolio-rules.yaml` szabályonként (`GET /api/policy`): érték, az élő portfólió kihasználtsága a limitekhez képest (a szektor és a kockázati bucket ugyanúgy számolva, mint a PM-kapuban), a kikényszerítő ellenőrzési pont és az általa okozott elutasítások száma.
 
@@ -142,9 +159,11 @@ make egress-test           # example.com tiltva, api.anthropic.com átmegy
 
 **Indítás.** A **▶ Ötletgenerálás** egy `scan_trigger`-t küld a Researchnek; a tőle jobbra lévő választóval (`POST /api/scan?risk_bucket=N`) a scan egy kockázati bucketre fókuszál. A **🔍 Minden pozíció review** egy `review_trigger`-t küld a PM-nek: ez a napi review azonnal, vagyis a függő megbízások, majd minden nyitott pozícióra Research-review, és REDUCE / CLOSE esetén SELL. A **＋ Saját ötlet** kézi ötletet ad be (ticker és tézis, opcionálisan háttér): a dashboard feloldja IBKR conidra, `Kézi` szereppel a döntési naplóba írja, majd `idea`-ként a PM-nek küldi, aki ugyanúgy challenge-eli, mint a Research ötleteit. Minden indítás csak PAPER számlán működik, és egyszerre csak egy folyamat futhat.
 
-**Élő nézet.** Felül a pipeline-sáv (Research → PM → Execution) mutatja, ki dolgozik, ki adta át a munkát és vár, ki végzett; az éleken az átadott ötletek és megbízások látszanak, aktív átadásnál animálva. Alatta agentenként követhető, mit csinál éppen az LLM: keresések, tool-hívások és eredményeik, köztes szöveg és összefoglalt gondolatmenet (az `agent_activity` táblából). Mellette a döntések szerepkör-sávos gráfon jelennek meg, ahogy születnek.
+**Élő nézet.** Felül a pipeline-sáv (Research → PM → Risk → Execution; a Risk ott áll, ahol a vétója: a PM és az Execution között) mutatja, ki dolgozik, ki adta át a munkát és vár, ki végzett; az éleken az átadott ötletek, a pre-trade ellenőrzések és a megbízások látszanak (a PM → Execution megbízás a Risk utáni élen, a Risk kényszerített csökkentése visszafelé a PM felé), aktív átadásnál animálva. Alatta agentenként követhető, mit csinál éppen az LLM: keresések, tool-hívások és eredményeik, köztes szöveg és összefoglalt gondolatmenet (az `agent_activity` táblából). Mellette a döntések szerepkör-sávos gráfon jelennek meg, ahogy születnek.
 
 **Ötletek és folyamatok.** Az ötletmenedzser minden generált ötletet listáz (elfogadott / elutasított / folyamatban szűrővel), kattintható folyam-diagrammal; ötletenként a teljes history lejátszható gráfon és szerepkörök szerint is. Külön nézet mutatja a folyamatokat trace szerint, a döntési naplót szűrővel, a taszkokat, a lezárt pozíciókat és a tanulságokat.
+
+**Risk.** A `risk_snapshots` tábla legutóbbi mérése teljes részletességgel, és az összes mérés idősorként (`GET /api/risk`): VaR / ES / béta / drawdown a soft és kemény limithez mérve; idősor-grafikonok (kis többszörösök, egy tengely, limitvonalak, hover); megsértett limitek a fennállásuk kezdetével, kényszerített csökkentések, vétó- és sértésstatisztika (90 nap, vétóarány a pre-trade ellenőrzésekhez képest); stressztesztek (hipotetikus S&P-sokk bétán át; történelmi ablakok heti adatból, 20 év, a saját akkori hozammal, ha akkor nem kereskedtek vele: béta × S&P); pozíciónként súly, béta, évesített volatilitás, ES-hozzájárulás, drawdown a bekerüléstől, ADV, likvidálási napok (a forgalom 20%-ával); VaR-backtest (napi NAV-változás az előző napi VaR-hoz, 95%: Kupiec, 99%: Basel-zóna, 60 nap felett értelmes); a PM bucket-besorolása a tényleges volatilitáshoz és bétához (400 nap vételei, a lezártak is; jelzi a fordított sorrendet); adatminőség (hozam-napok, helyettesített napok, elavult ár) és az utolsó 10 futás állapota; a Risk döntési napló-bejegyzései (`risk_alert`, `risk_reject`, Risk `review`) és a korábbi mérések. A stressz és a bucket-ellenőrzés csak megjelenítés: ha elbukik, a limitellenőrzés akkor is lefut, a hiba a fülön látszik. A Politika nézet a risk-limiteket és a Risk vétóinak számát is mutatja.
 
 **Agentek.** Agentenként, 7 / 14 / 30 napra: taszkok naponta kimenet szerint, taszk-típusok, döntésinapló-események, LLM-token naponta, a leggyakoribb tool-hívások és az utolsó taszkok (`GET /api/agents`).
 
@@ -165,8 +184,8 @@ Mindkét webes felület csak a `127.0.0.1`-re publikál, authentikáció nincs. 
 | Belső végpont | Hálózat | Ki hívja |
 |---|---|---|
 | `http://<agent>:8000` (A2A JSON-RPC + SSE, Agent Card) | `agents` | agentek, scheduler, operator |
-| `http://knowledge:8000` (REST írás, `/mcp` olvasás) | `agents` | runtime, Execution, scheduler, dashboard (kézi ötlet, kézi review) / LLM-agentek |
-| `http://mcp-ibkr:8000/mcp` (csak olvasó IBKR-toolok) | `agents`, `ibkr-backend` | LLM-agentek, PM-kapu, dashboard |
+| `http://knowledge:8000` (REST írás, `/mcp` olvasás) | `agents` | runtime, Execution, Risk, scheduler, dashboard (kézi ötlet, kézi review) / LLM-agentek |
+| `http://mcp-ibkr:8000/mcp` (csak olvasó IBKR-toolok) | `agents`, `ibkr-backend` | LLM-agentek, PM-kapu, Risk, dashboard |
 | `http://ibkrfacade:8082/ibkr` (REST, írás is) | `ibkr-backend` | csak az MCP szerver és az Execution |
 | `postgres:5432` | `agents` | A2A task store, tudásbázis, dashboard (read-only session) |
 | `egress-proxy:3128` (Squid) | `agents`, `egress` | LLM-agentek; allowlist: `api.anthropic.com` |
@@ -190,8 +209,9 @@ flowchart LR
         research["Research<br/>LLM"]
         pm["Portfolio Manager<br/>LLM + szabálykapu"]
         exec["Execution<br/>determinisztikus"]
+        risk["Risk<br/>determinisztikus"]
         knowledge["knowledge<br/>REST + MCP"]
-        postgres[("Postgres<br/>a2a_tasks, decisions,<br/>company_notes, lessons")]
+        postgres[("Postgres<br/>a2a_tasks, decisions,<br/>company_notes, lessons,<br/>risk_snapshots")]
         proxy["egress-proxy<br/>Squid"]
     end
 
@@ -208,8 +228,11 @@ flowchart LR
     dashboard -- "A2A idea / review_result (kézi)" --> pm
     dashboard -- "REST (kézi ötlet, kézi review)" --> knowledge
     user -. make .-> operator
-    scheduler -- A2A --> research & pm
-    operator -- A2A --> research & pm
+    scheduler -- A2A --> research & pm & risk
+    operator -- A2A --> research & pm & risk
+    pm -- "A2A pre_trade_check" --> risk
+    risk -- "A2A review_result (kényszerített)" --> pm
+    risk -- MCP --> mcp
     research -- "A2A idea" --> pm
     pm -- "A2A review_request" --> research
     pm -- "A2A order" --> exec
@@ -217,14 +240,14 @@ flowchart LR
     research & pm --> proxy --> anthropic
     research & pm -- MCP --> mcp
     research & pm -- "MCP (olvasás)" --> knowledge
-    research & pm & exec & scheduler -- "REST (írás, a runtime)" --> knowledge
+    research & pm & exec & risk & scheduler -- "REST (írás, a runtime)" --> knowledge
     knowledge --> postgres
-    research & pm & exec --> postgres
+    research & pm & exec & risk --> postgres
     exec -- "REST: order" --> facade
     mcp --> facade --> gateway --> ib
     dashboard --> postgres
     dashboard --> mcp
-    research & pm & exec & scheduler -. OTLP .-> jaeger
+    research & pm & exec & risk & scheduler -. OTLP .-> jaeger
 ```
 
 Fő elvek:
@@ -246,6 +269,7 @@ sequenceDiagram
     participant S as scheduler
     participant R as Research
     participant PM as Portfolio Manager
+    participant RK as Risk
     participant E as Execution
     participant KB as knowledge
     participant IB as IBKR (facade)
@@ -275,6 +299,11 @@ sequenceDiagram
                 alt szabálysértés
                     PM-->>KB: proposal_reject
                 else rendben
+                    PM->>RK: pre_trade_check (a méretezett BUY)
+                    RK->>IB: pozíciók, 2 év napi ár (MCP)
+                    alt a teljesülés utáni állapot limitet sért, vagy risk-off
+                        RK-->>KB: risk_reject (vétó, nincs cooldown)
+                    else jóváhagyva
                     PM-->>KB: order (pillanatkép)
                     PM->>E: order
                     E->>E: ellenőrzés (paper, egyezés, ár)
@@ -285,10 +314,38 @@ sequenceDiagram
                         IB-->>E: fill
                         E-->>KB: fill / order_reject
                     end
+                    end
                 end
             end
         end
     end
+```
+
+### Kockázatmérés (munkanapokon 15:00)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as scheduler
+    participant RK as Risk
+    participant IB as IBKR (MCP)
+    participant KB as knowledge
+    participant PM as Portfolio Manager
+    participant E as Execution
+
+    S->>RK: risk_trigger
+    RK->>IB: számla, pozíciók, 2 év napi ár (pozíciók + SPY)
+    RK->>KB: legmagasabb rögzített NAV (drawdown)
+    RK->>RK: VaR 95%, ES 97,5%, béta, klaszterek, drawdown → limitek
+    RK-->>KB: risk_snapshots, minden sértésre risk_alert
+    loop minden kemény sértés (pozíció, amelyre nincs függő SELL)
+        RK-->>KB: review (Risk: REDUCE célsúllyal / CLOSE, indoklással)
+        RK->>PM: review_result
+        PM->>PM: size_sell (LLM nélkül)
+        PM-->>KB: SELL order
+        PM->>E: order (zárt piac: függő, a 15:30-as review elején megy ki)
+    end
+    Note over RK,PM: a pozíciót érintő riasztásokat a PM a 15:30-as<br/>review_request-ben (risk_alerts) adja a Researchnek
 ```
 
 ### Felülvizsgálat és eladás
@@ -308,7 +365,7 @@ sequenceDiagram
     E->>IB: a reggel függőben maradt megbízások
     PM->>IB: számla, pozíciók (MCP)
     loop minden nyitott pozíció, egymás után
-        PM->>R: review_request (pozíció + vételi javaslat a naplóból)
+        PM->>R: review_request (pozíció + vételi javaslat a naplóból + a Risk mai riasztásai)
         R->>R: újraértékelés (hírek, ár, exit-triggerek, tanulságok)
         R-->>KB: review (HOLD / REDUCE / CLOSE)
         R-->>PM: eredmény
@@ -377,7 +434,7 @@ Ez a fejezet a szervezet naprakész leírása. Gépileg olvasható megfelelői: 
 
 ```mermaid
 flowchart TB
-    human(["Mihály<br/>jóváhagyó: szabály-, skill- és promptmódosítás"])
+    human(["CEO (human)<br/>jóváhagyó: szabály-, skill- és promptmódosítás"])
 
     subgraph core["Core befektetési egység · működik"]
         direction TB
@@ -386,9 +443,12 @@ flowchart TB
         exec["Execution<br/>determinisztikus"]
     end
 
+    subgraph riskunit["Risk egység · működik"]
+        risk["Risk<br/>determinisztikus, független"]
+    end
+
     subgraph planned["Tervezett egységek · még nincs pozíciójuk"]
         direction LR
-        risk["Risk"]
         compliance["Compliance"]
         operations["Operations"]
         reporting["Reporting"]
@@ -397,7 +457,7 @@ flowchart TB
     subgraph support["Támogató szolgáltatások · nem szerepek"]
         direction LR
         knowledge[("knowledge<br/>döntési napló, cégjegyzetek,<br/>tanulságok, agent_activity")]
-        scheduler["scheduler<br/>09:00 scan · 15:30 review<br/>21:00 evaluate"]
+        scheduler["scheduler<br/>09:00 scan · 15:00 risk<br/>15:30 review · 21:00 evaluate"]
         dashboard["dashboard<br/>:8080"]
         mcp["mcp-ibkr<br/>csak olvasó IBKR-toolok"]
         facade["ibkrfacade<br/>REST az IB Gateway fölött"]
@@ -407,15 +467,17 @@ flowchart TB
     pm -- "jelent" --> human
     research -- "jelent" --> pm
     exec -- "jelent" --> pm
-    core -. "használja" .-> support
+    risk -- "jelent" --> human
+    risk -. "vételi vétó, kényszerített csökkentés" .-> pm
+    core & riskunit -. "használja" .-> support
 
     classDef plannedUnit stroke-dasharray: 6 4,color:#888
-    class risk,compliance,operations,reporting plannedUnit
+    class compliance,operations,reporting plannedUnit
 ```
 
-Jelentési vonal: a Research és az Execution a Portfolio Managernek, a PM az embernek (Mihály) jelent. Az ember nem hagy jóvá egyenként megbízást (tech demo, paper számla), csak a szabályok, skillek és promptok módosítását. A tervezett egységek az `org.yaml`-ban már szerepelnek, de még nincs pozíciójuk.
+Jelentési vonal: a Research és az Execution a Portfolio Managernek, a PM és a Risk a CEO-nak (human) jelent, aki a szervezet tetején áll (`org.yaml` `human`; ember, nem agent). A Risk szándékosan nem a PM alá tartozik: a kockázatot nem az méri, aki vállalja, és a PM nem írhatja felül a vétóját vagy a kényszerített csökkentést. Döntési jogai (`org.yaml`): ellenőrzi a kockázati limiteket, vétózhat minden vételt, kemény sértésnél dönthet egy pozíció csökkentéséről vagy zárásáról (ez felülírja a Research HOLD-ját), limitmódosítást csak javasolhat. Az ember nem hagy jóvá egyenként megbízást (tech demo, paper számla), csak a szabályok, skillek és promptok módosítását. A tervezett egységek (compliance, operations, reporting) az `org.yaml`-ban már szerepelnek, de még nincs pozíciójuk.
 
-A támogató szolgáltatások nem szerepek, hanem infrastruktúra. A `knowledge` a tudásbázis egyetlen gazdája: REST-en ír, az agenteknek MCP-n csak olvasást ad; az `agent_activity` az élő nézetet szolgálja, best-effort, nem memória. A scheduler `evaluate` jobja a döntés-kiértékelő: a lezárt pozíciók realizált hozamát a fill-ekből számolja (benchmark nélkül), és `decision_outcome`-ként a naplóba és a Researchnek küldi. Az ibkrfacade külön repó, paper/live védelemmel és idempotens orderrel. A Jaeger a trace-eket 30 napig őrzi (Badger, `jaeger-data` volume); az audit forrása a Postgres.
+A támogató szolgáltatások nem szerepek, hanem infrastruktúra. A `knowledge` a tudásbázis egyetlen gazdája (a Risk méréseit is ő tárolja, `risk_snapshots`): REST-en ír, az agenteknek MCP-n csak olvasást ad; az `agent_activity` az élő nézetet szolgálja, best-effort, nem memória. A scheduler `evaluate` jobja a döntés-kiértékelő: a lezárt pozíciók realizált hozamát a fill-ekből számolja (benchmark nélkül), és `decision_outcome`-ként a naplóba és a Researchnek küldi. Az ibkrfacade külön repó, paper/live védelemmel és idempotens orderrel. A Jaeger a trace-eket 30 napig őrzi (Badger, `jaeger-data` volume); az audit forrása a Postgres.
 
 ### Pozíciók (UML)
 
@@ -462,8 +524,8 @@ classDiagram
         kapu: size_buy (portfolio-rules.yaml)
         review: size_sell, LLM nélkül (napi és kézi review)
         tool: WebSearch, WebFetch, IBKR MCP, knowledge MCP
-        fogad: idea (Research vagy kézi), review_trigger, review_result (kézi)
-        küld: order, idea_reject, proposal_reject, review_request, execute_pending
+        fogad: idea (Research vagy kézi), review_trigger, review_result (kézi vagy Risk)
+        küld: order, idea_reject, proposal_reject, review_request, execute_pending, pre_trade_check
     }
 
     class Execution {
@@ -478,9 +540,23 @@ classDiagram
         küld: fill, order_reject
     }
 
+    class Risk {
+        <<determinisztikus, független>>
+        jelent: az embernek, nem a PM-nek
+        mér: VaR 95%, ES 97,5% historical simulation, 250 nap
+        mér: béta a SPY-hoz, korreláló klaszterek, drawdown
+        riaszt: risk_alert minden limitsértésre
+        dönt: kemény sértésnél REDUCE / CLOSE
+        vétó: minden BUY előtt, a teljesülés utáni állapotra
+        nem: megbízás, méretezés, IBKR írás
+        fogad: risk_trigger, pre_trade_check
+        küld: risk_alert, risk_reject, review_result
+    }
+
     class Scheduler {
         <<service>>
         09:00 scan
+        15:00 risk
         15:30 review
         21:00 evaluate
     }
@@ -490,6 +566,7 @@ classDiagram
         kézi ötlet → idea
         kézi review → review_result
         scan (opcionálisan egy bucketre) és review indítása
+        Risk nézet: mérések, limitek, döntések
     }
 
     class Knowledge {
@@ -498,14 +575,20 @@ classDiagram
         company_notes
         lessons
         agent_activity
+        risk_snapshots
     }
 
     Agent <|-- Research
     Agent <|-- PortfolioManager
     Agent <|-- Execution
+    Agent <|-- Risk
 
     Scheduler ..> Research : scan_trigger, decision_outcome
     Scheduler ..> PortfolioManager : review_trigger
+    Scheduler ..> Risk : risk_trigger
+    PortfolioManager --> Risk : pre_trade_check
+    Risk --> PortfolioManager : review_result (kényszerített)
+    Risk ..> Knowledge : ír (risk_snapshots, risk_alert, risk_reject)
     Dashboard ..> Research : scan_trigger (risk_bucket?)
     Dashboard ..> PortfolioManager : idea, review_trigger, review_result
     Research --> PortfolioManager : idea, review_result
@@ -527,20 +610,25 @@ flowchart LR
     g1{"PM előszűrés<br/>determinisztikus, LLM előtt"}
     g2{"PM challenge<br/>LLM"}
     g3{"PM szabálykapu<br/>determinisztikus"}
+    gr{"Risk pre-trade vétó<br/>determinisztikus"}
+    riskrun(["Risk napi mérés<br/>kemény limitsértés"])
     sell["size_sell<br/>LLM nélkül"]
     g4{"Execution ellenőrzés<br/>determinisztikus"}
     ib(["IBKR paper számla<br/>fill"])
     r1["idea_reject"]
     r2["proposal_reject"]
+    rr["risk_reject"]
     r3["order_reject"]
 
-    idea --> g0 -- tovább --> g1 -- tovább --> g2 -- BUY --> g3 -- order --> g4 -- rendben --> ib
+    idea --> g0 -- tovább --> g1 -- tovább --> g2 -- BUY --> g3 -- méretezve --> gr -- order --> g4 -- rendben --> ib
     review --> sell -- SELL order --> g4
+    riskrun -- "REDUCE / CLOSE (Risk döntése)" --> sell
     g0 -- "érdemben elutasított papír cooldownban,<br/>revisit vagy új forrás nélkül" --> skip
     g1 -- "eszközosztály, nem bázisdeviza,<br/>már tartott pozíció" --> r1
     g2 -- "portfólió-illeszkedés (cash, ugyanaz a fogadás,<br/>bucket helye), gyenge tézis, hiányzó adat,<br/>15%-nál kisebb hozampotenciál" --> r1
     g3 -- "portfolio-rules.yaml: upside, pozíció-,<br/>szektor-, bucketlimit, szabad cash" --> r2
+    gr -- "a teljesülés után VaR, ES, béta vagy<br/>klaszter a limit fölött, risk-off; nincs válasz" --> rr
     g4 -- "nem paper számla, eltér a PM döntésétől,<br/>SELL több a tartottnál, nincs friss ár" --> r3
 ```
 
-Minden elutasítás indoklással kerül a döntési naplóba, és végleges (nincs visszadobási kör). A PM érdemi elutasítása cooldownt indít: ezalatt a Research csak azzal javasolhatja újra a papírt, hogy mi változott, az elutasítás utáni forrással; a kihagyott ötlet nem kerül a naplóba, csak a scan taszk eredményébe. A kézi ötlet a cooldown-szűrő kivételével ugyanazokon a kapukon megy át, ugyanazzal a mércével, mint a Research ötletei.
+Minden elutasítás indoklással kerül a döntési naplóba, és végleges (nincs visszadobási kör). A Risk vétója a megbízás naplózása előtt történik, így vétózott megbízás nem kerülhet a függő megbízások közé; cooldownt nem indít. A PM érdemi elutasítása cooldownt indít: ezalatt a Research csak azzal javasolhatja újra a papírt, hogy mi változott, az elutasítás utáni forrással; a kihagyott ötlet nem kerül a naplóba, csak a scan taszk eredményébe. A kézi ötlet a cooldown-szűrő kivételével ugyanazokon a kapukon megy át, ugyanazzal a mércével, mint a Research ötletei.

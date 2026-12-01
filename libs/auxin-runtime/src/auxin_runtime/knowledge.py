@@ -8,7 +8,7 @@ import os
 
 import httpx
 
-from auxin_schemas.knowledge import Activity, DecisionRecord, Lesson, Written
+from auxin_schemas.knowledge import Activity, DecisionRecord, Lesson, RiskSnapshot, Written
 
 log = logging.getLogger("auxin.runtime")
 
@@ -18,7 +18,7 @@ def knowledge_url() -> str | None:
     return url.rstrip("/") if url else None
 
 
-async def _write(path: str, record: DecisionRecord | Lesson, kind: str) -> Written | None:
+async def _write(path: str, record: DecisionRecord | Lesson | RiskSnapshot, kind: str) -> Written | None:
     url = knowledge_url()
     if url is None:
         log.info(json.dumps({"event": "kb_skipped", "reason": "AUXIN_KNOWLEDGE_URL not set", "id": str(record.id)}))
@@ -41,6 +41,16 @@ async def record_lesson(lesson: Lesson) -> Written | None:
     return await _write("/lessons", lesson, "lesson")
 
 
+async def record_risk_snapshot(snapshot: RiskSnapshot) -> Written | None:
+    """Idempotent, like record_decision."""
+    return await _write("/risk-snapshots", snapshot, "risk_snapshot")
+
+
+async def get_risk_snapshots(**params) -> dict:
+    """GET /risk-snapshots: {snapshots (newest first), peak_nav}."""
+    return await _get("/risk-snapshots", params)
+
+
 async def record_activity(steps: list[Activity]) -> None:
     """Best-effort (live view only): a failed write is logged and dropped, never fails the task."""
     url = knowledge_url()
@@ -54,12 +64,16 @@ async def record_activity(steps: list[Activity]) -> None:
         log.warning(json.dumps({"event": "activity_dropped", "steps": len(steps), "error": str(exc)[:200]}))
 
 
-async def get_decisions(**params) -> list[dict]:
-    """GET /decisions (kind may be a list); raises if the knowledge service is not configured or fails."""
+async def _get(path: str, params: dict):
     url = knowledge_url()
     if url is None:
         raise RuntimeError("AUXIN_KNOWLEDGE_URL is not set")
     async with httpx.AsyncClient(base_url=url, timeout=httpx.Timeout(15.0), trust_env=False) as http:
-        response = await http.get("/decisions", params={k: v for k, v in params.items() if v is not None})
+        response = await http.get(path, params={k: v for k, v in params.items() if v is not None})
         response.raise_for_status()
     return response.json()
+
+
+async def get_decisions(**params) -> list[dict]:
+    """GET /decisions (kind may be a list); raises if the knowledge service is not configured or fails."""
+    return await _get("/decisions", params)

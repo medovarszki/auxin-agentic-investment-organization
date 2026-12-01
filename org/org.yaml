@@ -15,7 +15,13 @@ units:
       - id: execution
         agent: agents/execution
         reports_to: portfolio-manager
-  - {id: risk, name: Risk, status: planned, positions: []}
+  - id: risk
+    name: Risk
+    status: active
+    positions:
+      - id: risk  # független kockázatkezelés, determinisztikus (Mihály, 2026-12-01; docs/RISK.md)
+        agent: agents/risk
+        reports_to: human  # nem a PM-nek: a PM nem írhatja felül
   - {id: compliance, name: Compliance, status: planned, positions: []}
   - {id: operations, name: Operations, status: planned, positions: []}
   - {id: reporting, name: Reporting, status: planned, positions: []}
@@ -30,22 +36,29 @@ decision_rights:
     - {id: research, name: Research}
     - {id: portfolio-manager, name: Portfolio Manager}
     - {id: rule-gate, name: Szabálykapu (kód)}
+    - {id: risk, name: Risk}
     - {id: execution, name: Execution}
-    - {id: human, name: Ember}
+    - {id: human, name: CEO (human)}
   decisions:
     - {name: Befektetési ötlet felvetése, rights: {research: proposes, human: proposes}}
     - {name: "Vétel: BUY vagy REJECT", rights: {portfolio-manager: decides, rule-gate: checks}}
     - {name: "Célár, horizont, conviction", rights: {portfolio-manager: decides}}
     - {name: Kockázati bucket besorolása, rights: {portfolio-manager: decides, rule-gate: checks}}
     - {name: Vételi pozícióméret, rights: {rule-gate: decides}}
-    - {name: "Pozíció tartása, csökkentése, zárása", rights: {research: decides, human: decides}}
+    - {name: "Vétel kockázati jóváhagyása (pre-trade vétó)", rights: {risk: checks}}
+    - {name: "Pozíció tartása, csökkentése, zárása", rights: {research: decides, risk: decides, human: decides}}
     - {name: Eladási mennyiség, rights: {rule-gate: decides}}
     - {name: Megbízás leadása a brokernél, rights: {execution: executes}}
     - {name: Megbízás végső ellenőrzése, rights: {execution: checks}}
     - {name: Tanulság a lezárt pozícióból, rights: {research: decides}}
+    - {name: Kockázati limitek felügyelete, rights: {risk: checks}}
+    - {name: Kockázati limit módosítása, rights: {risk: proposes, human: decides}}
     - {name: "Szabály, skill, prompt módosítása", rights: {human: decides}}
 
+# A szervezet tetején álló ember (a dashboardon: CEO (human)); nem agent, nincs leírója.
 human:
+  name: CEO (human)
+  description: A szervezet tulajdonosa és legfelső döntéshozója. Neki jelent a Portfolio Manager és a független Risk; jóváhagyja a szabály-, skill- és promptmódosítást, és a dashboardon beavatkozhat.
   role: approver
   # Tech demo, paper számla: megbízáshoz nem kell emberi jóváhagyás (élő számlánál újra kötelező)
   approves: [skill_change, rule_change, prompt_change]

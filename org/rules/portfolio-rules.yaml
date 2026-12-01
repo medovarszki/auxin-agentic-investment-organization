@@ -54,8 +54,39 @@ risk_bucket:
     4: {name: spekulatív, max_weight_pct: 25.0}     # veszteséges / korai szakasz, kis cég, bináris kimenetek
   # Mind a 4 bucket <= 25% NAV (Mihály, 2026-10-22): a cash a puffer, teljes befektetettség csak tökéletes egyensúlynál.
 
+risk:
+  # Független Risk pozíció (Mihály, 2026-12-01; terv: docs/RISK.md). Determinisztikus, historical simulation.
+  # soft (max_*): riasztás a döntési naplóba és a review-ba, valamint BUY-vétó (pre-trade, a teljesülés utáni állapotra).
+  # hard (hard_*): kényszerített REDUCE / CLOSE a Risk döntésével (a Research HOLD-ját felülírja); a portfólió-drawdown
+  # hard küszöbe risk-off: nincs új BUY. Minden érték % NAV, a cash kockázatmentes (csak USD).
+  benchmark: {symbol: SPY, conid: 756733}   # SPDR S&P 500 ETF (ARCA); béta és hiányzó napok helyettesítése
+  history: {duration: "2 Y", window_days: 250}
+  var: {confidence: 0.95, horizon_days: 1, max_pct_nav: 2.0, hard_pct_nav: 2.5}
+  es: {confidence: 0.975, max_pct_nav: 3.0, hard_pct_nav: 3.75}
+  beta: {max: 1.3}                          # csak soft: riasztás és vétó, kényszerített csökkentés nincs
+  drawdown:
+    portfolio_alert_pct: 10.0               # a Risk által rögzített NAV-csúcstól: riasztás
+    portfolio_risk_off_pct: 15.0            # risk-off: nincs új BUY
+    position_alert_pct: 20.0                # az átlagos bekerülési ártól: riasztás, a review-ba kerül
+    position_hard_pct: 30.0                 # CLOSE
+  correlation_cluster: {rho: 0.8, max_weight_pct: 20.0, hard_weight_pct: 25.0}
+  reduce_target_ratio: 0.9                  # kényszerített csökkentés: a soft limit 90%-a alá
+  reduce_step_pct: 1.0                      # a mohó csökkentés lépése, % NAV
+  # Csak megjelenítés, nem limit (2026-12-01): stresszteszt, likviditás, a PM bucket-besorolásának ellenőrzése.
+  stress:
+    market_shocks_pct: [-5, -10, -20]       # hipotetikus S&P 500 mozgás, pozíciónként a bétán át
+    history: {duration: "20 Y", bar_size: "1 week"}
+    scenarios:                              # a mai portfólió a múltbeli válságok ablakában (saját hozam, ha akkor is volt)
+      - {name: 2008 pénzügyi válság, start: 2008-09-12, end: 2009-03-06}
+      - {name: 2018 Q4 eladási hullám, start: 2018-09-20, end: 2018-12-24}
+      - {name: 2020 Covid-összeomlás, start: 2020-02-19, end: 2020-03-23}
+      - {name: 2022 kamatsokk, start: 2022-01-03, end: 2022-10-12}
+      - {name: 2025 április vámsokk, start: 2025-04-02, end: 2025-04-08}
+  liquidity: {participation_pct: 20}        # a napi forgalom ennyi %-át adhatnánk el piaci hatás nélkül (likvidálási napok)
+  bucket_validation: {lookback_days: 400}   # a PM által vett és besorolt papírok, a lezártak is
+
 rejections:
-  max_rounds_per_item: 0       # nincs visszadobási kör: az elutasítás végleges, csak új ötletként jöhet újra
+  max_rounds_per_item: 0      # nincs visszadobási kör: az elutasítás végleges, csak új ötletként jöhet újra
   # Újrajavaslás (Mihály, 2026-11-11): az érdemi (thesis) elutasítás után az instrumentum cooldownba kerül; ezalatt
   # a Research csak `revisit` blokkal javasolhatja újra (mi változott + az elutasítás utáni dátumú források), különben
   # a runtime a PM előtt kiszűri. A szabálykapu (pre-check) és a csak adathiány miatti (reject_basis: data)

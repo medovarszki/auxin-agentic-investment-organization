@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from auxin_knowledge.db import CompanyNoteRow, Decision, LessonRow
+from auxin_knowledge.db import CompanyNoteRow, Decision, LessonRow, RiskSnapshotRow
 from auxin_schemas.knowledge import REJECTION_KINDS, Written
 
 # Columns returned to readers; payload / snapshot / trace context only where the detail is asked for.
@@ -118,3 +118,17 @@ async def company_history(engine: AsyncEngine, conid: int) -> dict:
         "company_notes": notes,
         "lessons": lessons,
     }
+
+
+async def risk_snapshots(engine: AsyncEngine, *, days: int | None = None, limit: int = 100) -> list[dict]:
+    """The Risk function's runs, newest first, with the peak NAV ever recorded (for the drawdown)."""
+    stmt = select(*RiskSnapshotRow.__table__.columns).order_by(RiskSnapshotRow.created_at.desc()).limit(limit)
+    if days is not None:
+        stmt = stmt.where(RiskSnapshotRow.created_at >= _since(days))
+    async with engine.connect() as conn:
+        return [_row(r) for r in await conn.execute(stmt)]
+
+
+async def peak_nav(engine: AsyncEngine) -> float | None:
+    async with engine.connect() as conn:
+        return (await conn.execute(select(func.max(RiskSnapshotRow.nav)))).scalar_one_or_none()

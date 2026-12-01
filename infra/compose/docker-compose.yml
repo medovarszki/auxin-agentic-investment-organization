@@ -36,7 +36,7 @@ x-llm-env: &llm-env
   # Only the Claude API goes through the proxy; A2A, MCP and Postgres stay on the internal network.
   HTTPS_PROXY: http://egress-proxy:3128
   HTTP_PROXY: http://egress-proxy:3128
-  NO_PROXY: localhost,127.0.0.1,postgres,research,portfolio-manager,execution,mcp-ibkr,knowledge,jaeger
+  NO_PROXY: localhost,127.0.0.1,postgres,research,portfolio-manager,execution,risk,mcp-ibkr,knowledge,jaeger
   AUXIN_MCP_IBKR_URL: http://mcp-ibkr:8000/mcp
   AUXIN_MCP_KNOWLEDGE_BASE_URL: http://knowledge:8000/mcp
   AUXIN_KNOWLEDGE_URL: http://knowledge:8000
@@ -123,6 +123,23 @@ services:
       postgres: {condition: service_healthy}
       knowledge: {condition: service_healthy}
 
+  # Independent risk management (docs/RISK.md): deterministic, no LLM, no Claude token. Reads the broker only through
+  # mcp-ibkr (not on ibkr-backend, no order endpoint); a forced reduction goes to the PM as a review_result.
+  risk:
+    <<: *agent-hardening
+    build:
+      context: ../..
+      dockerfile: agents/risk/Dockerfile
+    image: auxin-risk
+    environment:
+      <<: [*db-env, *otel-env]
+      AUXIN_MCP_IBKR_URL: http://mcp-ibkr:8000/mcp
+      AUXIN_KNOWLEDGE_URL: http://knowledge:8000
+    depends_on:
+      postgres: {condition: service_healthy}
+      mcp-ibkr: {condition: service_started}
+      knowledge: {condition: service_healthy}
+
   # Read-only IBKR tools over ibkrfacade (no token for now, Mihály); the LLM agents never reach ibkrfacade directly.
   mcp-ibkr:
     <<: *agent-hardening
@@ -150,7 +167,7 @@ services:
     cpus: 0.5
     mem_limit: 256m
 
-  # Timed triggers on workdays (Europe/Budapest): 09:00 scan, 15:30 review, 21:00 evaluate (decision evaluator).
+  # Timed triggers on workdays (Europe/Budapest): 09:00 scan, 15:00 risk, 15:30 review, 21:00 evaluate (decision evaluator).
   # Deterministic: no Claude token, no IBKR access; A2A and the knowledge REST on the internal network only.
   scheduler:
     <<: *agent-hardening
@@ -166,6 +183,7 @@ services:
       research: {condition: service_started}
       portfolio-manager: {condition: service_started}
       execution: {condition: service_started}
+      risk: {condition: service_started}
     cpus: 0.5
     mem_limit: 256m
 

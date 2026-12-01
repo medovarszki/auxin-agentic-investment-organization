@@ -12,7 +12,7 @@ tools:
 mcp_servers: [ibkr, knowledge-base]
 messages:
   consumes: [idea, review_result, review_trigger]
-  produces: [idea_reject, proposal_reject, order, review_request, execute_pending]
+  produces: [idea_reject, proposal_reject, order, review_request, execute_pending, pre_trade_check]
 permissions: {ibkr: read, knowledge_base: read}
 egress: []
 schedule:

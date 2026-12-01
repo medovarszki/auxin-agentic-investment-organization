@@ -206,6 +206,7 @@ class ReviewRequest(_Model):
 
     holding: Holding
     entry: dict | None = None  # the BUY proposal (thesis, target, horizon, risks, invalidation) and its order
+    risk_alerts: list[dict] = Field(default_factory=list)  # today's Risk alerts on this position (risk_alert rows)
 
 
 class ReviewResult(_Model):

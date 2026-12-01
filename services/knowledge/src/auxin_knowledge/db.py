@@ -101,5 +101,25 @@ class ActivityRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class RiskSnapshotRow(Base):
+    """The Risk function's runs: portfolio risk measures over time (VaR, ES, beta, drawdown) and the broken limits."""
+
+    __tablename__ = "risk_snapshots"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    nav: Mapped[float] = mapped_column(Float)
+    var_pct: Mapped[float] = mapped_column(Float)
+    es_pct: Mapped[float] = mapped_column(Float)
+    beta: Mapped[float] = mapped_column(Float)
+    drawdown_pct: Mapped[float] = mapped_column(Float)
+    risk_off: Mapped[bool] = mapped_column(Boolean)
+    measures: Mapped[dict] = mapped_column(JSONB)
+    breaches: Mapped[list] = mapped_column(JSONB)
+    reductions: Mapped[list] = mapped_column(JSONB)
+    trace_id: Mapped[str | None] = mapped_column(Text)
+    task_id: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
 def make_engine() -> AsyncEngine:
     return create_async_engine(database_url(), pool_pre_ping=True)

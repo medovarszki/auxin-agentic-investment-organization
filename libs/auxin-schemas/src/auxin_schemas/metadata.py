@@ -27,6 +27,8 @@ class MessageType(StrEnum):
     REVIEW_RESULT = "review_result"
     DECISION_OUTCOME = "decision_outcome"
     LESSON = "lesson"
+    RISK_TRIGGER = "risk_trigger"
+    PRE_TRADE_CHECK = "pre_trade_check"
 
 
 class Priority(StrEnum):

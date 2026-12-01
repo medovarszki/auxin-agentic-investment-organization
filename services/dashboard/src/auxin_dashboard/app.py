@@ -33,6 +33,7 @@ from auxin_runtime.knowledge import record_decision
 from auxin_schemas.domain import InstrumentRef, ManualIdea, ReviewResult
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord
 from auxin_schemas.metadata import MessageType
+from auxin_schemas.risk import backtest, breach_ages, breach_key
 
 log = logging.getLogger("auxin.dashboard")
 STATIC = Path(__file__).parent / "static"
@@ -190,11 +191,11 @@ async def decisions(kind: str | None = None, symbol: str | None = None, limit: i
            ORDER BY created_at DESC LIMIT :limit""", kind=kind, symbol=symbol, limit=limit)
 
 
-REJECT_KINDS = ("idea_reject", "proposal_reject", "order_reject")
+REJECT_KINDS = ("idea_reject", "proposal_reject", "risk_reject", "order_reject")
 MANUAL_AGENT = "dashboard"  # the `agent` of a manually entered idea's decision-log row
 MANUAL_ROLE = "Kézi"
 AGENT_ROLES = {MANUAL_AGENT: MANUAL_ROLE, "research": "Research", "market-sentiment": "Market & Sentiment", "portfolio-manager": "Portfolio Manager",
-               "execution": "Execution", "scheduler": "Kiértékelő"}
+               "execution": "Execution", "risk": "Risk", "scheduler": "Kiértékelő"}
 
 
 def _role(row: dict) -> str:
@@ -242,7 +243,7 @@ async def ideas(limit: int = 500) -> list[dict]:
              SELECT array_agg(DISTINCT kind) AS kinds, max(created_at) AS last_event_at,
                     (array_agg(json_build_object('kind', kind, 'agent', agent, 'summary', summary, 'payload', payload)
                        ORDER BY created_at DESC) FILTER (WHERE kind IN ('idea_reject', 'proposal_reject',
-                                                                        'order_reject')))[1] AS reject,
+                                                                        'risk_reject', 'order_reject')))[1] AS reject,
                     (array_agg(payload ORDER BY created_at DESC) FILTER (WHERE kind = 'fill'))[1] AS fill,
                     (array_agg(summary ORDER BY created_at DESC) FILTER (WHERE kind = 'order'))[1] AS order_summary
              FROM decisions d WHERE d.idea_id = i.idea_id AND d.kind <> 'idea') e ON true
@@ -377,7 +378,7 @@ async def start_review(conid: int | None = None) -> dict:
     open position; REDUCE / CLOSE -> SELL sizing -> Execution. With `conid`: only that position (and no pending
     orders). PAPER only, one flow at a time."""
     account = await _paper_account()
-    await _require_idle("scan_trigger", "idea", "review_trigger", "review_result")
+    await _require_idle("scan_trigger", "idea", "review_trigger", "review_result", "risk_trigger")
     flow_id, trace_id = str(uuid.uuid4()), new_trace_id()
     _start_flow("review", flow_id, trace_id, recipient="portfolio-manager", type=MessageType.REVIEW_TRIGGER,
                 subject=f"review_trigger (dashboard{f', {conid}' if conid else ''})",
@@ -454,7 +455,7 @@ async def manual_review(conid: int, body: ManualReviewIn) -> dict:
     `review` (agent `dashboard`), then sent to the Portfolio Manager as a `review_result`, which sizes the SELL
     deterministically and hands the order to Execution, like after Research's review. PAPER only, one flow at a time."""
     account = await _paper_account()
-    await _require_idle("scan_trigger", "idea", "review_trigger", "review_result")
+    await _require_idle("scan_trigger", "idea", "review_trigger", "review_result", "risk_trigger")
     try:
         (positions,) = await read_tools([("get_positions", {})])
     except Exception as exc:  # noqa: BLE001 - broker down: no review
@@ -626,9 +627,11 @@ async def policy() -> dict:
     rejections each rule caused. Sector and risk bucket are counted like the PM gate does (rules.size_buy)."""
     rules = yaml.safe_load((ORG_ROOT / "org/rules/portfolio-rules.yaml").read_text())
     rejects = await _rows(
-        """SELECT kind, coalesce(payload->>'rule', CASE WHEN kind = 'order_reject' THEN payload->>'reason' END) AS rule,
+        """SELECT kind, coalesce(payload->>'rule', CASE WHEN kind = 'order_reject' THEN payload->>'reason'
+                                                       WHEN kind = 'risk_reject' THEN 'risk_veto' END) AS rule,
                   count(*) AS n
-           FROM decisions WHERE kind IN ('idea_reject', 'proposal_reject', 'order_reject') GROUP BY 1, 2 ORDER BY n DESC""")
+           FROM decisions WHERE kind IN ('idea_reject', 'proposal_reject', 'risk_reject', 'order_reject')
+           GROUP BY 1, 2 ORDER BY n DESC""")
     out = {"rules": rules, "rejects": rejects, "error": None, "usage": None}
     try:
         account, positions = await read_tools([("get_account_summary", {}), ("get_positions", {})])
@@ -660,6 +663,56 @@ async def policy() -> dict:
         "buckets": {b: pct(v) for b, v in by_bucket.items()},
     }
     return out
+
+
+@app.get("/api/risk")
+async def risk() -> dict:
+    """The Risk function: its limits (portfolio-rules.yaml `risk`), the latest run in full (stress tests, liquidity,
+    bucket validation, data quality), every run as a series (chart, VaR backtest, breach ages), its decisions with
+    statistics, and the state of its recent runs."""
+    rules = yaml.safe_load((ORG_ROOT / "org/rules/portfolio-rules.yaml").read_text()).get("risk")
+    latest = await _rows(
+        """SELECT id, created_at, nav, var_pct, es_pct, beta, drawdown_pct, risk_off, measures, breaches, reductions,
+                  trace_id FROM risk_snapshots ORDER BY created_at DESC LIMIT 1""")
+    for r in latest:
+        r["measures"], r["breaches"], r["reductions"] = _json(r["measures"]), _json(r["breaches"]), _json(r["reductions"])
+    series = await _rows(
+        """SELECT created_at, nav, var_pct, es_pct, beta, drawdown_pct, risk_off,
+                  CAST(measures->>'var99_pct' AS float) AS var99_pct, breaches, jsonb_array_length(reductions) AS reductions
+           FROM risk_snapshots ORDER BY created_at DESC LIMIT 500""")
+    series.reverse()
+    for r in series:
+        r["breaches"] = _json(r["breaches"])
+        r["created_at"] = r["created_at"].isoformat()
+    ages = breach_ages(series)
+    if latest:
+        for b in latest[0]["breaches"]:
+            b["age"] = ages.get(breach_key(b))
+    events = await _rows(
+        """SELECT created_at, kind, agent, symbol, conid, summary, trace_id, idea_id FROM decisions
+           WHERE kind IN ('risk_alert', 'risk_reject') OR (kind = 'review' AND agent = 'risk')
+           ORDER BY created_at DESC LIMIT 100""")
+    stats = await _rows(
+        """SELECT kind, coalesce(payload->>'metric', v->>'metric', 'forced') AS metric,
+                  coalesce(payload->>'level', v->>'level', '') AS level, count(*) AS n, max(created_at) AS last_at
+           FROM decisions LEFT JOIN LATERAL jsonb_array_elements(
+             CASE WHEN kind = 'risk_reject' THEN payload->'violations' ELSE '[]'::jsonb END) v ON true
+           WHERE (kind IN ('risk_alert', 'risk_reject') OR (kind = 'review' AND agent = 'risk'))
+             AND created_at > now() - interval '90 days'
+           GROUP BY 1, 2, 3 ORDER BY 1, n DESC""")
+    vetoes = await _rows(
+        """SELECT count(*) AS vetoes, count(*) FILTER (WHERE created_at > now() - interval '30 days') AS vetoes_30d
+           FROM decisions WHERE kind = 'risk_reject'""")
+    checks = await _rows(
+        """SELECT count(*) AS checks FROM a2a_tasks WHERE metadata->>'type' = 'pre_trade_check'""")
+    runs = await _rows(
+        f"""SELECT {TASK_COLUMNS}, last_updated, status, artifacts FROM a2a_tasks
+            WHERE metadata->>'type' = 'risk_trigger' ORDER BY last_updated DESC LIMIT 10""")
+    for r in series:
+        r["breaches"] = len(r["breaches"])
+    return {"rules": rules, "latest": latest[0] if latest else None, "history": series[-60:][::-1],
+            "series": series, "backtest": backtest(series), "events": events, "stats": stats,
+            "vetoes": vetoes[0] | checks[0], "runs": [_task(r, detail=True) for r in runs]}
 
 
 @app.get("/api/outcomes")

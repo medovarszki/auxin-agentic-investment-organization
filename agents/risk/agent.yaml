@@ -1,0 +1,20 @@
+# Független kockázatkezelés (Mihály, 2026-12-01; terv: docs/RISK.md). Determinisztikus service, nem LLM (R1, R2);
+# az LLM-réteg (stressz-forgatókönyvek, kommentár) később (R3). A CEO-nak (human) jelent, nem a PM-nek.
+# IBKR csak olvasás (mcp-ibkr), megbízást nem ad le: a kényszerített csökkentést review_result-ként a PM-nek küldi,
+# amely LLM nélkül méretezi a SELL-t (ugyanaz az út, mint a dashboard kézi döntése).
+name: risk
+unit: risk
+kind: deterministic
+role: Független kockázatkezelés; napi VaR / ES, béta, koncentráció és drawdown a limitekhez mérve, riasztás, kemény sértésnél kényszerített csökkentés, minden vétel előtt kockázati vétó.
+model: none
+skills: []
+tools:
+  allow: []   # az mcp-ibkr olvasó tooljait a runtime hívja (get_positions, get_account_summary, get_contract, get_history)
+messages:
+  consumes: [risk_trigger, pre_trade_check]
+  produces: [risk_alert, risk_reject, review_result]
+permissions: {ibkr: read, knowledge_base: read}
+egress: []
+schedule:
+  - {name: daily-risk, cron: "0 15 * * 1-5"}  # Europe/Budapest, a 15:30-as review előtt
+limits: {max_concurrent_tasks: 1, max_turns: 0}

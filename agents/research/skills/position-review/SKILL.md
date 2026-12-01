@@ -22,6 +22,8 @@ Compute today's upside to a target price you would defend now (it may differ fro
 - **REDUCE** with `target_weight_pct` (below the current `holding.weight_pct`): the case is weaker or most of the upside is realized, but not broken; or the position grew too large. Typical sizes by conviction: 1-5 -> 2 / 4 / 6 / 8 / 10% of NAV.
 - **CLOSE:** the thesis is broken, the invalidation event happened, the target is reached with little upside left, or a clearly better use of the capital is obvious.
 
+If `risk_alerts` is not empty, the independent Risk function flagged this position today (e.g. its loss from the entry price, or its share of the portfolio's tail risk). Address each alert in the rationale: why the case still justifies the size, or why you reduce. An alert is not a sell rule by itself; a hard breach is handled by Risk on its own, not by your review.
+
 There is no stop-loss rule: a price drop alone is not a reason to sell, and a gain alone is not a reason to hold. A position bought only days ago is normally a HOLD unless something material changed; say so briefly instead of repeating the full research.
 
 Give a `rationale` of a few sentences (what changed, today's target and upside, why this decision) and the dated `sources` you used (at least one for any news you cite).

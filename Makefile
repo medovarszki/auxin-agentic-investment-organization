@@ -1,10 +1,10 @@
-COMPOSE = docker compose --env-file .env -f infra/compose/docker-compose.yml
+COMPOSE = docker compose -p auxin --env-file .env -f infra/compose/docker-compose.yml
 # Broker: the ibkrfacade project's own stack, run from its checkout with its own .env (and COMPOSE_FILE mode)
 IBKRFACADE_DIR ?= ../ibkrfacade
 IBKR = cd $(IBKRFACADE_DIR) && docker compose
 PSQL = $(COMPOSE) exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -P pager=off -c "$$0"'
 
-.PHONY: test validate base build up ibkr-up ibkr-down ibkr-check mcp-check kb-check scan review run-job tasks decisions db-revision execute-pending logs \
+.PHONY: test validate base build up ibkr-up ibkr-down ibkr-check mcp-check kb-check scan review risk risks run-job tasks decisions db-revision execute-pending logs \
 	ui scan-local egress-test down
 
 test:            ## unit tests
@@ -46,7 +46,16 @@ mcp-check: up    ## IBKR MCP server: tool list, AAPL contract and price, account
 review: up       ## daily review: PM -> execute_pending, then one Research review per open position, SELL on REDUCE / CLOSE
 	$(COMPOSE) run --rm operator trigger --to portfolio-manager --type review_trigger
 
-run-job: up      ## run a scheduler job now: make run-job job=scan|review|evaluate
+risk: up         ## Risk: measure now (VaR, ES, beta, drawdown), alerts, forced reductions on a hard breach
+	$(COMPOSE) run --rm operator trigger --to risk --type risk_trigger
+
+risks:           ## the Risk function's runs, newest first
+	$(PSQL) "SELECT created_at, round(nav::numeric, 0) AS nav, round(var_pct::numeric, 2) AS var_pct, \
+	  round(es_pct::numeric, 2) AS es_pct, round(beta::numeric, 2) AS beta, round(drawdown_pct::numeric, 2) AS dd_pct, \
+	  risk_off, jsonb_array_length(breaches) AS breaches, jsonb_array_length(reductions) AS reductions \
+	  FROM risk_snapshots ORDER BY created_at DESC LIMIT 20"
+
+run-job: up      ## run a scheduler job now: make run-job job=scan|risk|review|evaluate
 	$(COMPOSE) run --rm --no-deps scheduler run-job $(job)
 
 execute-pending: up  ## Execution: place the orders pending since a closed market, follow up the submitted ones
@@ -66,8 +75,8 @@ db-revision: build up
 	  -v $(CURDIR)/services/knowledge/src/auxin_knowledge/migrations:/migrations \
 	  --entrypoint alembic knowledge -c /migrations/alembic.ini revision --autogenerate -m "$(m)"
 
-logs:            ## agent, Execution, MCP, knowledge, scheduler and dashboard logs (JSON events)
-	$(COMPOSE) logs -f research portfolio-manager execution mcp-ibkr knowledge scheduler dashboard
+logs:            ## agent, Execution, Risk, MCP, knowledge, scheduler and dashboard logs (JSON events)
+	$(COMPOSE) logs -f research portfolio-manager execution risk mcp-ibkr knowledge scheduler dashboard
 
 ui: up           ## dashboard and Jaeger, localhost only
 	@echo "dashboard: http://localhost:8080   Jaeger: http://localhost:16686"

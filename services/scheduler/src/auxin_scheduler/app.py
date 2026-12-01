@@ -1,9 +1,11 @@
 """auxin-scheduler: timed A2A triggers on workdays (Europe/Budapest), deterministic, no LLM.
 
   serve            run the scheduler (the container's normal mode)
-  run-job <job>    run one job now and print its result (scan | review | evaluate)
+  run-job <job>    run one job now and print its result (scan | risk | review | evaluate)
 
-09:00 scan -> Research (Market & Sentiment), 15:30 review -> Portfolio Manager, 21:00 evaluate: closed positions ->
+09:00 scan -> Research (Market & Sentiment), 15:00 risk -> Risk (before the review: its alerts go into the review
+requests, its forced reductions are placed with the review's pending orders), 15:30 review -> Portfolio Manager,
+21:00 evaluate: closed positions ->
 decision_outcome (decision log) -> Research -> lesson. Monday to Friday, no exchange holiday calendar (6.5, 3.a);
 one instance per job, a missed run is not made up.
 """
@@ -43,6 +45,11 @@ async def scan() -> dict:
                        flow_id, new_trace_id())
 
 
+async def risk() -> dict:
+    flow_id = str(uuid.uuid4())
+    return await _send("risk", MessageType.RISK_TRIGGER, "risk_trigger (scheduled)", {}, flow_id, new_trace_id())
+
+
 async def review() -> dict:
     flow_id = str(uuid.uuid4())
     return await _send("portfolio-manager", MessageType.REVIEW_TRIGGER, "review_trigger (scheduled)", {},
@@ -69,6 +76,7 @@ async def evaluate() -> dict:
 
 JOBS = {
     "scan": (scan, {"hour": 9, "minute": 0}),
+    "risk": (risk, {"hour": 15, "minute": 0}),
     "review": (review, {"hour": 15, "minute": 30}),
     "evaluate": (evaluate, {"hour": 21, "minute": 0}),
 }

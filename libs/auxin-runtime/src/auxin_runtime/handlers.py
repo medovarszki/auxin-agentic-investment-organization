@@ -21,6 +21,7 @@ from auxin_schemas.task import TaskState
 from auxin_runtime.descriptor import AgentDescriptor, build_options, require_subscription_auth
 from auxin_runtime.execution import execute, execute_pending
 from auxin_runtime.ibkr import read_tools
+from auxin_runtime.risk import risk
 from auxin_runtime.knowledge import get_decisions, knowledge_url, record_decision, record_lesson
 from auxin_schemas.rules import (
     Cooldown, GateReject, active_cooldowns, check_revisit, precheck_idea, size_buy, size_sell,
@@ -292,6 +293,21 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
             await reject(f"PM approved, rule gate rejected: {exc.reason}", exc.rule, snapshot)
 
         order = Order(decision_id=uuid.uuid4(), instrument=inst, side="BUY", quantity=quantity)
+        # Pre-trade risk check (Risk veto, Mihály 2026-12-01), before the order is recorded: a vetoed order must never
+        # reach the log, or execute_pending would place it. No answer from Risk = no BUY (fail closed).
+        check = task_summary(await send(
+            sender=desc.name, recipient="risk", type=MessageType.PRE_TRADE_CHECK,
+            subject=f"Pre-trade: BUY {quantity} {inst.symbol}",
+            payload={"order": order.model_dump(mode="json"), "price": float(price), "idea_id": str(proposal.idea_id),
+                     "proposal_id": str(proposal.proposal_id)},
+            task_id=msg.task_id, correlation_id=msg.meta.correlation_id, trace_id=msg.meta.trace_id,
+            reference_task_ids=[msg.task_id]))
+        if check["state"] == TaskState.REJECTED.value:  # Risk recorded the risk_reject itself
+            raise Rejected(" ".join(check["status_message"]) or f"risk_reject {inst.symbol}")
+        if check["state"] != TaskState.COMPLETED.value:
+            await reject(f"PM approved, no pre-trade risk approval ({check['state']}: "
+                         f"{' '.join(check['status_message'])[:200]})", "risk_check_failed", snapshot)
+        sizing["risk"] = check["artifacts"][0].get("post_trade") if check["artifacts"] else None
         await record_decision(DecisionRecord(
             id=order.order_id, kind=DecisionKind.ORDER, agent=desc.name, decision_id=order.decision_id,
             summary=f"BUY {quantity} {inst.symbol} (~{sizing['order_value']} {inst.currency}, "
@@ -358,6 +374,12 @@ async def _entry(conid: int) -> dict | None:
                                 "sizing": order["payload"].get("sizing")}}
 
 
+async def _risk_alerts(conid: int) -> list[dict]:
+    """The Risk function's alerts on the position from the last day (its 15:00 run precedes the 15:30 review)."""
+    rows = await get_decisions(conid=conid, kind=[DecisionKind.RISK_ALERT.value], days=1, limit=20)
+    return [{"created_at": r["created_at"], "summary": r["summary"], **r["payload"]} for r in rows]
+
+
 async def _sell_after_review(desc: AgentDescriptor, msg: Incoming, review: ReviewResult, holding: Holding,
                              account: dict, holdings: list[Holding], send_ctx: dict) -> dict:
     """REDUCE / CLOSE -> deterministic SELL sizing -> order record -> Execution (HOLD / no room: no order)."""
@@ -382,8 +404,9 @@ async def _sell_after_review(desc: AgentDescriptor, msg: Incoming, review: Revie
 
 
 async def manual_review(desc: AgentDescriptor, msg: Incoming) -> dict:
-    """review_result entered by hand on the dashboard (already in the decision log as a `review`): the same
-    deterministic SELL sizing and order as after Research's review, for the one position. No LLM call."""
+    """review_result entered by hand on the dashboard, or a forced reduction by Risk (already in the decision log as a
+    `review`): the same deterministic SELL sizing and order as after Research's review, for the one position. No LLM
+    call, so the PM cannot block it."""
     review = ReviewResult.model_validate(msg.payload)
     account, holdings = await _holdings()
     holding = next((h for h in holdings if h.instrument.conid == review.conid), None)
@@ -413,7 +436,8 @@ async def daily_review(desc: AgentDescriptor, msg: Incoming) -> dict:
         if only and holding.instrument.conid != int(only):
             continue
         inst = holding.instrument
-        request = ReviewRequest(holding=holding, entry=await _entry(inst.conid))
+        request = ReviewRequest(holding=holding, entry=await _entry(inst.conid),
+                                risk_alerts=await _risk_alerts(inst.conid))
         task = task_summary(await send(
             sender=desc.name, recipient="research", type=MessageType.REVIEW_REQUEST,
             subject=f"Review: {inst.symbol} ({holding.weight_pct:g}% NAV)", payload=request.model_dump(mode="json"),
@@ -442,4 +466,5 @@ HANDLERS = {
     "research": research,
     "portfolio-manager": portfolio_manager,
     "execution": execution,
+    "risk": risk,
 }
