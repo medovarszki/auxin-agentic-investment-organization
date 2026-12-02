@@ -10,8 +10,17 @@ SCHEMA = {"type": "object"}
 def test_without_mcp_urls_only_builtin_tools_remain():
     options = build_options(RESEARCH, Path("/agent"), SCHEMA, env={})
     assert options.mcp_servers == {}
-    assert options.tools == ["WebSearch", "WebFetch"]
+    assert options.tools == ["WebSearch", "WebFetch", "Skill"]
     assert options.allowed_tools == ["WebSearch", "WebFetch"]
+
+
+def test_skills_need_the_skill_tool():
+    """skills= only grants Skill(name); the Skill tool must be in the built-in set or no skill is ever loaded."""
+    pm = load_descriptor(ROOT / "agents/portfolio-manager/agent.yaml")
+    options = build_options(pm, Path("/agent"), SCHEMA, env={})
+    assert "Skill" in options.tools and options.skills == ["idea-challenge", "risk-bucket"]
+    no_skills = RESEARCH.model_copy(update={"skills": []})
+    assert "Skill" not in build_options(no_skills, Path("/agent"), SCHEMA, env={}).tools
 
 
 def test_configured_mcp_server_brings_its_tools_and_token():

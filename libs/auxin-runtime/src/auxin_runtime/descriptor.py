@@ -106,10 +106,15 @@ def build_options(
     env = os.environ if env is None else env
     servers = resolve_mcp_servers(desc, env)
     allow = [t for t in desc.tools.allow if _mcp_server_of(t) in (None, *servers)]
+    builtin = [t for t in allow if _mcp_server_of(t) is None]
+    # tools= is the session's whole built-in tool set: `skills` only adds Skill(name) permissions, so without the
+    # Skill tool itself the agent cannot load its skills (they went unread until 2026-12-02).
+    if desc.skills and "Skill" not in builtin:
+        builtin.append("Skill")
     return ClaudeAgentOptions(
         model=desc.model,
         system_prompt=SYSTEM_PROMPT,
-        tools=[t for t in allow if _mcp_server_of(t) is None],
+        tools=builtin,
         allowed_tools=[_permission_rule(t) for t in allow],
         permission_mode="dontAsk",
         mcp_servers=servers,
