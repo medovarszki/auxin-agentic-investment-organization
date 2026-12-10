@@ -39,7 +39,7 @@ flowchart LR
 
 | Agent | Kicsoda | Mit csinál |
 |---|---|---|
-| **Research** | AI-ágens (Claude Sonnet 5.5) | Minden futtatáskor (`scan`) átnézi a piacot: híreket, jegybanki döntéseket, makroadatokat, gyorsjelentéseket, a piaci hangulatot és a domináns narratívákat. Naponta legfeljebb 3 befektetési ötletet küld a PM-nek, datált, ellenőrzött forrásokkal. Délután, a napi felülvizsgálatkor egyenként újraértékeli az összes nyitott pozíciót (tartás, csökkentés vagy zárás); csökkentés vagy zárás esetén eladási megbízás születik. A kiértékeléskor a lezárt pozíciók tényleges hozamából (ezt a rendszer számolja ki) tanulságot ír, amelyet a következő döntéseinél figyelembe vesz. |
+| **Research** | AI-ágens (Claude Sonnet 5.5) | Minden futtatáskor (`scan`) átnézi a piacot: híreket, jegybanki döntéseket, makroadatokat, gyorsjelentéseket, a piaci hangulatot és a domináns narratívákat. Minden scanben legalább 8 jelöltet néz meg több szempontból (narratíva, túladott minőségi papír, gyorsjelentés, elemzői és bennfentes lépések, lemaradó szektor), és ezekből 2–3 befektetési ötletet küld a PM-nek, datált, ellenőrzött forrásokkal és saját megbízhatósági jelzéssel (alacsony / közepes / magas). Ő az ötletforrás, a szűrő a PM: a piaci hangulat, a 15%-os küszöb vagy a portfólió állapota miatt nem tart vissza ötletet. Délután, a napi felülvizsgálatkor egyenként újraértékeli az összes nyitott pozíciót (tartás, csökkentés vagy zárás); csökkentés vagy zárás esetén eladási megbízás születik. A kiértékeléskor a lezárt pozíciók tényleges hozamából (ezt a rendszer számolja ki) tanulságot ír, amelyet a következő döntéseinél figyelembe vesz. |
 | **Portfolio Manager** | AI-ágens (Claude Opus 5.5) + kódba írt szabálykapu | Minden ötletet a portfólió ismeretében megtámad: belefér-e (van-e szabad pénz, nem duplázza-e meg ugyanazt a fogadást, van-e hely az adott kockázati kategóriában), és csak utána kutat. Dönt: **vétel** saját javaslattal (célár, időtáv, kockázatok, források, meggyőződés 1–5) vagy **elutasítás** indoklással. Amit elfogad, abból a kód megbízást méretez. |
 | **Execution** | Determinisztikus program, nem AI | Ellenőrzi a megbízást (demo számla-e, egyezik-e a PM döntésével, van-e friss ár), és leadja a brokernél, csak kereskedési időben: zárt piacnál a megbízás függőben marad, és a napi felülvizsgálat elején megy ki. |
 | **Risk** | Determinisztikus program, nem AI; független, a CEO-nak (human) jelent | Naponta 15:00-kor méri a portfólió kockázatát: VaR és Expected Shortfall (historical simulation, 250 nap), béta a SPY-hoz, korreláló pozíciók, drawdown. Minden limitsértésről riasztást ír, a pozíciót érintőt a délutáni review is megkapja. Kemény sértésnél maga dönt csökkentésről vagy zárásról. Minden vétel előtt megnézi, hogyan változna a kockázat, és ha limitet sértene, megvétózza. |
@@ -281,7 +281,8 @@ sequenceDiagram
     R->>R: hírek, indexek, narratíva (WebSearch, IBKR MCP)
     R->>IB: pozíciók, árak, hírek (IBKR MCP)
     R->>KB: cooldownban lévő papírok (a runtime a promptba teszi), cégtörténet (MCP)
-    loop legfeljebb 3 ötlet
+    R->>R: legalább 8 jelölt több szempontból, ebből 2–3 ötlet research_confidence-szel
+    loop 2–3 ötlet
         R->>R: cooldown-szűrő (runtime): revisit nélkül vagy új forrás nélkül kihagyja
         R->>KB: idea (a runtime írja)
         R->>PM: idea
@@ -497,7 +498,8 @@ classDiagram
     class Research {
         <<LLM: Claude Sonnet 5.5>>
         felelős: napi piaci összkép, sentiment, narratíva
-        felelős: legfeljebb 3 ötlet IBKR conidra oldva
+        felelős: legalább 8 jelöltből 2–3 ötlet IBKR conidra oldva, research_confidence-szel
+        nem szűr: piaci hangulat, 15% upside, portfólió-illeszkedés (az a PM-é)
         felelős: napi pozíció-újraértékelés HOLD / REDUCE / CLOSE
         felelős: tanulság a lezárt pozíciókból
         kihagyja: már tartott; cooldownban lévőt csak revisit-tel javasol
@@ -631,4 +633,4 @@ flowchart LR
     g4 -- "nem paper számla, eltér a PM döntésétől,<br/>SELL több a tartottnál, nincs friss ár" --> r3
 ```
 
-Minden elutasítás indoklással kerül a döntési naplóba, és végleges (nincs visszadobási kör). A Risk vétója a megbízás naplózása előtt történik, így vétózott megbízás nem kerülhet a függő megbízások közé; cooldownt nem indít. A PM érdemi elutasítása cooldownt indít: ezalatt a Research csak azzal javasolhatja újra a papírt, hogy mi változott, az elutasítás utáni forrással; a kihagyott ötlet nem kerül a naplóba, csak a scan taszk eredményébe. A kézi ötlet a cooldown-szűrő kivételével ugyanazokon a kapukon megy át, ugyanazzal a mércével, mint a Research ötletei.
+Minden elutasítás indoklással kerül a döntési naplóba, és végleges (nincs visszadobási kör). A Risk vétója a megbízás naplózása előtt történik, így vétózott megbízás nem kerülhet a függő megbízások közé; cooldownt nem indít. A PM érdemi elutasítása cooldownt indít: ezalatt a Research csak azzal javasolhatja újra a papírt, hogy mi változott, az elutasítás utáni forrással; a kihagyott ötlet nem kerül a naplóba, csak a scan taszk eredményébe. A kézi ötlet a cooldown-szűrő kivételével ugyanazokon a kapukon megy át, ugyanazzal a mércével, mint a Research ötletei. A Research nem kapu: scanenként 2–3 ötletet kötelező adnia (a `MarketScanResult` séma kikényszeríti, legalább 8 vizsgált jelölttel a `candidates_considered`-ben), a gyengébbet `research_confidence: low` jelöléssel; a szűrés a PM-é (Mihály, 2026-12-10). Ha az adatok hiánya miatt (pl. elérhetetlen broker) nem tud ennyit adni, a scan taszk FAILED, ami látható. Elavult (`stale`) ár miatt sem a Research, sem a PM nem ejt el ötletet: az utolsó napi záróárral dolgoznak (a PM-kapu is erre méretez), a megbízáshoz az Executionnek úgyis friss ár kell.

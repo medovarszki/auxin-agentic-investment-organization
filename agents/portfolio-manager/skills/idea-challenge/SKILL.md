@@ -14,7 +14,7 @@ Reject early, before the full research, when the idea cannot fit the portfolio a
 
 ## 2. Pin down the instrument
 - `mcp__ibkr__get_contract` for the idea's conid: exchange, currency, industry, ISIN, stock vs ETF (`stock_type`). If the conid is missing or wrong, resolve it with `mcp__ibkr__search_contract`; if IBKR has no match, reject. The fund only buys USD-quoted instruments for now (no FX): reject any other currency.
-- `mcp__ibkr__get_price`: today's price (`last`, or the bid/ask mid). If it is `stale`, say so; the runtime gate re-checks the price anyway.
+- `mcp__ibkr__get_price`: today's price (`last`, or the bid/ask mid). If it is `stale` or missing, use the last daily close from `mcp__ibkr__get_history` as `market_price` and say so; the runtime gate sizes on the last close too, and Execution needs a live quote to place the order anyway. A stale price alone is not a reason to reject.
 - `mcp__ibkr__get_history` (6-12 months): trend, recent move, drawdowns. Reject chasing (a sharp run-up already pricing in the thesis).
 
 ## 3. Challenge the case
@@ -35,5 +35,5 @@ Set a **target price** you can justify (valuation multiple, peer comparison, or 
   - `conviction` 1-5: 1 = speculative, 3 = solid case with open questions, 5 = exceptional, well-evidenced case with limited downside; the runtime sizes the BUY by it
   - `invalidation`: the observable event that would make the fund close the position
 - **REJECT** otherwise, with the concrete reason in one or two sentences (e.g. "bucket 3 is full", "upside only 8% at 15x forward earnings", "thesis already priced in after +35% in 3 months", "no reliable source for the demand claim"), so Research can learn from it. Also set:
-  - `reject_basis`: `thesis` (the case, valuation or portfolio fit failed: the instrument goes into a cooldown) or `data` (only missing / unreliable data blocked you, e.g. a stale IBKR price, and the case itself could pass: no cooldown). If both apply, it is `thesis`.
+  - `reject_basis`: `thesis` (the case, valuation or portfolio fit failed: the instrument goes into a cooldown) or `data` (only missing / unreliable data blocked you, e.g. no IBKR price at all, not even a last close, and the case itself could pass: no cooldown). If both apply, it is `thesis`.
   - `reconsider_if`: the concrete, observable change that would reopen it (e.g. "a live quote below $60", "Q3 orders back above 1.0 book-to-bill", "risk bucket 3 below 20% of NAV"). Research must answer this to re-propose the instrument within the cooldown.

@@ -100,8 +100,9 @@ def bucket_focus_note(bucket: int | None, rules: dict, definitions: str) -> str:
         f"only the ideas are focused. Propose only instruments that, by the definitions below, belong in bucket "
         f"{bucket}; when an instrument sits on the border, the riskier bucket counts, so leave it out if that is not "
         f"{bucket}. Name the bucket and the one or two facts that put the instrument there in the rationale. "
-        f"Fewer ideas, or none, is better than an idea from another bucket. The Portfolio Manager classifies every "
-        f"idea again with the same definitions.\n\n{definitions}\n"
+        f"The quota still holds (2-3 ideas): every bucket has candidates, so widen the search inside the bucket "
+        f"instead of reaching into another one. The Portfolio Manager classifies every idea again with the same "
+        f"definitions.\n\n{definitions}\n"
     )
 
 

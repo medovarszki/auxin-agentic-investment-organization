@@ -6,7 +6,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from auxin_schemas.domain import Instrument, Order, Proposal, ReviewResult, Source, is_paper_account
+from auxin_schemas.domain import Candidate, Instrument, Order, Proposal, ReviewResult, Source, is_paper_account
 from auxin_schemas.rules import check_entry
 
 RULES = yaml.safe_load(
@@ -16,6 +16,10 @@ ASML = Instrument(conid=117902840, symbol="ASML", exchange="AEB", currency="EUR"
 SOURCES = [
     Source(title=f"Source {i}", url=f"https://example.com/{i}", published_at=date(2026, 10, i + 1))
     for i in range(3)
+]
+CANDIDATES = [
+    Candidate(symbol=f"C{i}", lens="narrative" if i % 2 else "oversold_quality", outcome="dropped", reason="weaker")
+    for i in range(8)
 ]
 
 
@@ -98,11 +102,35 @@ def test_market_scan_result_accepts_unresolved_instrument():
                 thesis="Lithography demand recovers",
                 rationale="Order intake up",
                 sources=SOURCES[:1],
-            )
+                research_confidence="medium",
+            ),
+            Idea(
+                instrument=InstrumentRef(symbol="XLV", name="Health Care Select Sector SPDR", asset_class="etf"),
+                thesis="Defensive rotation",
+                rationale="Rates high",
+                sources=SOURCES[:1],
+                research_confidence="low",
+            ),
         ],
+        candidates_considered=CANDIDATES,
     )
     assert result.ideas[0].instrument.conid is None
-    assert MarketScanResult.model_json_schema()["required"] == ["market_view", "ideas"]
+    assert MarketScanResult.model_json_schema()["required"] == ["market_view", "candidates_considered", "ideas"]
+
+
+def test_market_scan_result_needs_a_shortlist_and_two_ideas():
+    from auxin_schemas.domain import Idea, InstrumentRef, MarketScanResult, MarketView
+
+    view = MarketView(summary="s", sentiment="neutral", dominant_narratives=["n"], sources=SOURCES[:1])
+    idea = Idea(instrument=InstrumentRef(symbol="A", name="A", asset_class="stock"), thesis="t", rationale="r",
+                sources=SOURCES[:1], research_confidence="high")
+    MarketScanResult(market_view=view, candidates_considered=CANDIDATES, ideas=[idea, idea])
+    for ideas, candidates in [([], CANDIDATES), ([idea], CANDIDATES), ([idea] * 4, CANDIDATES),
+                              ([idea, idea], CANDIDATES[:7])]:
+        with pytest.raises(ValidationError):
+            MarketScanResult(market_view=view, candidates_considered=candidates, ideas=ideas)
+    with pytest.raises(ValidationError):  # a Research idea carries its own confidence
+        Idea(instrument=idea.instrument, thesis="t", rationale="r", sources=SOURCES[:1])
 
 
 def test_risk_bucket_limit_caps_the_buy():
@@ -141,7 +169,8 @@ def test_pm_precheck_rejects_before_the_llm():
 
     def idea(**ref) -> Idea:
         base = {"symbol": "ASML", "name": "ASML Holding", "asset_class": "stock"}
-        return Idea(instrument=InstrumentRef(**base | ref), thesis="t", rationale="r", sources=SOURCES[:1])
+        return Idea(instrument=InstrumentRef(**base | ref), thesis="t", rationale="r", sources=SOURCES[:1],
+                    research_confidence="medium")
 
     precheck_idea(idea(), RULES, base_currency="USD", held_conids={117902840})  # unresolved: left to the PM
     precheck_idea(idea(conid=1, currency="USD"), RULES, base_currency="USD", held_conids={117902840})
@@ -160,12 +189,13 @@ def test_manual_idea_needs_no_sources_and_is_told_apart():
     parsed = parse_idea(manual.model_dump(mode="json"))  # the idea message body as the dashboard sends it
     assert isinstance(parsed, ManualIdea) and parsed.idea_id == manual.idea_id
 
-    research = Idea(instrument=ref, thesis="t", rationale="r", sources=SOURCES[:1])
+    research = Idea(instrument=ref, thesis="t", rationale="r", sources=SOURCES[:1],
+                    research_confidence="medium")
     assert type(parse_idea(research.model_dump(mode="json"))) is Idea
     with pytest.raises(ValidationError):  # a Research idea still needs a source and a rationale
         parse_idea(research.model_dump(mode="json") | {"sources": []})
     with pytest.raises(ValidationError):
-        Idea(instrument=ref, thesis="t", rationale="r", sources=[])
+        Idea(instrument=ref, thesis="t", rationale="r", sources=[], research_confidence="medium")
 
 
 def test_revisit_cooldown():
@@ -187,7 +217,8 @@ def test_revisit_cooldown():
         revisit = Revisit(rejected_idea_id=rejected_idea_id, what_changed="strikes resumed", sources=[
             Source(title=f"s{d}", url=f"https://example.com/{d}", published_at=date(2026, 11, d)) for d in days
         ]) if days else None
-        return Idea(instrument=ref, thesis="t", rationale="r", sources=SOURCES[:1], revisit=revisit)
+        return Idea(instrument=ref, thesis="t", rationale="r", sources=SOURCES[:1], revisit=revisit,
+                    research_confidence="medium")
 
     # a pre-check (rule) or a data-only rejection starts no cooldown; old rows without reject_basis count as thesis
     assert active_cooldowns([reject(11, rule="currency"), reject(11, reject_basis="data")], RULES, now) == {}

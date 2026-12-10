@@ -54,12 +54,18 @@ class Revisit(_Model):
     sources: list[Source] = Field(min_length=1)  # dated after the rejection
 
 
+ResearchConfidence = Literal["low", "medium", "high"]
+
+
 class Idea(_Model):
     idea_id: UUID = Field(default_factory=uuid4)
     instrument: InstrumentRef
     thesis: str = Field(min_length=1)
     rationale: str = Field(min_length=1)
     sources: list[Source] = Field(min_length=1)
+    # Research's own rating of the evidence (2026-12-10): a weak idea goes to the PM marked low instead of being
+    # held back; the PM challenges every idea the same way.
+    research_confidence: ResearchConfidence
     revisit: Revisit | None = None
     created_at: datetime = Field(default_factory=_now)
 
@@ -72,6 +78,7 @@ class ManualIdea(Idea):
     origin: Literal["manual"] = "manual"
     rationale: str = ""
     sources: list[Source] = Field(default_factory=list)
+    research_confidence: ResearchConfidence | None = None
 
 
 def parse_idea(payload: dict) -> Idea:
@@ -87,11 +94,27 @@ class MarketView(_Model):
     sources: list[Source] = Field(min_length=1)
 
 
+CandidateLens = Literal["narrative", "oversold_quality", "earnings", "analyst_insider", "sector_laggard", "other"]
+
+
+class Candidate(_Model):
+    """One instrument the scan looked at before choosing its ideas (the shortlist, 2026-12-10): makes visible how
+    wide the search was and why a candidate did not become an idea."""
+
+    symbol: str = Field(min_length=1)
+    lens: CandidateLens  # where the candidate came from
+    outcome: Literal["proposed", "dropped"]
+    reason: str = Field(min_length=1)  # for a dropped one: the hard exclusion or why another candidate was better
+
+
 class MarketScanResult(_Model):
-    """Output of one Market & Sentiment scan (the Research agent's scan function)."""
+    """Output of one Market & Sentiment scan (the Research agent's scan function). A quota instead of "zero is fine"
+    (Mihály, 2026-12-10): at least 8 candidates from several lenses, 2-3 ideas; the PM does the filtering. With no
+    data (broker down) the output cannot be filled and the task fails, which is visible."""
 
     market_view: MarketView
-    ideas: list[Idea] = Field(max_length=3)  # decision 5.a
+    candidates_considered: list[Candidate] = Field(min_length=8)
+    ideas: list[Idea] = Field(min_length=2, max_length=3)  # decision 5.a; min 2 since 2026-12-10
 
 
 class ProposalBody(_Model):
