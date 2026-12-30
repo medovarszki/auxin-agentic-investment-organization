@@ -4,12 +4,12 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from auxin_knowledge.db import CompanyNoteRow, Decision, LessonRow, RiskSnapshotRow
-from auxin_schemas.knowledge import REJECTION_KINDS, Written
+from auxin_knowledge.db import CompanyNoteRow, Decision, FeedbackRow, FeedbackUseRow, LessonRow, RiskSnapshotRow
+from auxin_schemas.knowledge import REJECTION_KINDS, FeedbackRequest, Written
 
 # Columns returned to readers; payload / snapshot / trace context only where the detail is asked for.
 DECISION_COLUMNS = ("id", "created_at", "kind", "agent", "conid", "symbol", "summary", "idea_id", "decision_id")
@@ -118,6 +118,28 @@ async def company_history(engine: AsyncEngine, conid: int) -> dict:
         "company_notes": notes,
         "lessons": lessons,
     }
+
+
+async def set_feedback_active(engine: AsyncEngine, feedback_id: UUID, active: bool) -> bool:
+    """False: no such feedback."""
+    stmt = update(FeedbackRow).where(FeedbackRow.id == feedback_id).values(active=active).returning(FeedbackRow.id)
+    async with engine.begin() as conn:
+        return (await conn.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def apply_feedback(engine: AsyncEngine, request: FeedbackRequest) -> list[dict]:
+    """The active feedback for a task, oldest first, recorded as given to it. Instrument-scoped feedback only counts
+    for that instrument; a task without one (a scan, which may pick any) gets all of it."""
+    stmt = select(*FeedbackRow.__table__.columns).order_by(FeedbackRow.created_at).where(
+        FeedbackRow.active, FeedbackRow.agent == request.agent, FeedbackRow.task_type == request.task_type.value)
+    if request.conid is not None:
+        stmt = stmt.where(or_(FeedbackRow.scope == "all", FeedbackRow.conid == request.conid))
+    async with engine.begin() as conn:
+        rows = [_row(r) for r in await conn.execute(stmt)]
+        if rows:
+            await conn.execute(insert(FeedbackUseRow).on_conflict_do_nothing(),
+                               [{"feedback_id": UUID(r["id"]), "task_id": request.task_id} for r in rows])
+    return rows
 
 
 async def risk_snapshots(engine: AsyncEngine, *, days: int | None = None, limit: int = 100) -> list[dict]:

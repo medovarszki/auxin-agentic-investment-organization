@@ -9,13 +9,11 @@
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1f21; --muted: #6b7075; --line: #e3e3df;
     --accent: #2f6f4f; --bad: #b3261e; --warn: #9a6700; --good: #2f6f4f;
     --s1: #2a78d6; --s2: #eb6834;  /* chart series: dataviz reference palette slots 1-2 */
-    --neg: #ec4647; --mid: #efefef;  /* diverging scale: --s1 (plus) <-> --neg (minus), neutral midpoint */
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151718; --panel: #1d2022; --text: #e6e6e3; --muted: #9aa0a6; --line: #2e3235;
-            --accent: #7cc49b; --bad: #f28b82; --warn: #e3b341; --good: #7cc49b; --s1: #3987e5; --s2: #d95926;
-            --neg: #eb6263; --mid: #383838; }
+            --accent: #7cc49b; --bad: #f28b82; --warn: #e3b341; --good: #7cc49b; --s1: #3987e5; --s2: #d95926; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); }
@@ -187,20 +185,6 @@
               padding: 0 3px; border-radius: 3px; }
   .doc table { font-size: 12px; margin: 6px 0; } .doc ul, .doc ol { padding-left: 20px; margin: 6px 0; }
   td.c { text-align: center; }
-  .card .s { color: var(--muted); font-size: 12px; }
-  .pr, .dv { display: grid; grid-template-columns: minmax(70px, 22%) 1fr; gap: 8px; align-items: center; font-size: 12px; }
-  .pr { margin: 7px 0; } .dv { margin: 4px 0; }
-  .pr > span:first-child, .dv > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pr .l { display: flex; align-items: center; gap: 6px; height: 12px; margin: 2px 0; }
-  .pr .l i { height: 10px; border-radius: 0 4px 4px 0; flex: none; }
-  .dv .t { position: relative; height: 18px; font-variant-numeric: tabular-nums; } .dv .t i { position: absolute; top: 3px; height: 12px; min-width: 1px; }
-  .dv .t span { position: absolute; top: 0; white-space: nowrap; }
-  .dv .t u { position: absolute; top: -3px; bottom: -3px; border-left: 1px solid var(--muted); }
-  .heat { width: auto; } .heat th { padding: 4px 6px; border: none; vertical-align: middle; }
-  .heat td { text-align: center; font-size: 12px; padding: 6px 8px; border: 2px solid var(--panel); font-variant-numeric: tabular-nums; }
-  .heat td.hi { outline: 2px solid var(--warn); outline-offset: -2px; }
-  .ptools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 20px 0 8px; } .ptools h2 { margin: 0; }
-  #pos-table th { white-space: normal; vertical-align: bottom; }
 </style>
 </head>
 <body>
@@ -888,120 +872,15 @@ function bucketHtml(m, r) {
     ${num(r.bucket_validation.lookback_days, 0)} napban vett és besorolt (a lezártakra is). Kevés papírnál tájékoztató jellegű.</p>`;
   if (!v) return intro + none("Ebben a mérésben még nincs bucket-ellenőrzés.");
   if (!v.items.length) return intro + none("Még nincs besorolt vétel a naplóban.");
+  const names = {1: "stabil", 2: "mérsékelt", 3: "növekedési", 4: "spekulatív"};
   return intro + `<div class="ag-grid"><div class="ag"><h2>Bucketenként
       <span class="tag ${v.consistent ? "good" : "warn"}">${v.consistent ? "✓ a sorrend rendben" : "⚠ fordított sorrend"}</span></h2>
-    ${table([{h: "Bucket", f: b => `${b.bucket} · ${esc(BUCKET_NAMES[b.bucket] || "")}`}, {h: "Papír", num: 1, f: b => b.n},
+    ${table([{h: "Bucket", f: b => `${b.bucket} · ${esc(names[b.bucket] || "")}`}, {h: "Papír", num: 1, f: b => b.n},
       {h: "Volatilitás % átlag", num: 1, f: b => num(b.vol_mean, 1)}, {h: "min–max", num: 1, f: b => `${num(b.vol_min, 0)}–${num(b.vol_max, 0)}`},
       {h: "Béta átlag", num: 1, f: b => num(b.beta_mean)}], v.buckets)}
     ${v.consistent ? "" : none(`Fordított sorrend: ${v.inversions.map(([a, b]) => `a(z) ${b}. bucket átlagos volatilitása kisebb, mint a(z) ${a}.-é`).join("; ")}.`)}</div>
   <div class="ag"><h2>Papíronként</h2>${table([{h: "Symbol", f: i => `<b>${esc(i.symbol)}</b>${i.held ? "" : ' <span class="muted">lezárt</span>'}`},
       {h: "Bucket", num: 1, f: i => i.bucket}, {h: "Volatilitás %", num: 1, f: i => num(i.vol_pct, 1)}, {h: "Béta", num: 1, f: i => num(i.beta)}], v.items)}</div></div>`;
-}
-
-// --- Portfólió tab: statistics (display only, no limit of their own) ---
-const BUCKET_NAMES = {1: "stabil", 2: "mérsékelt", 3: "növekedési", 4: "spekulatív"};
-const POS_VIEWS = {base: "Alap", stats: "Statisztika", entry: "Bekerülés"};
-let posView = "base";  // kept across refreshes
-const minus = t => t.replace(/^-/, "−");
-const signed = (v, d = 2) => v == null ? "–" : (Number(num(v, d).replace(/[^\d]/g, "")) && v > 0 ? "+" : "") + minus(num(v, d));
-const dash = (v, d = 2, unit = "") => v == null ? "–" : minus(num(v, d)) + unit;
-const colored = (v, d = 2, unit = "") => v == null ? "–" : `<span class="${signCls(v)}">${signed(v, d)}${unit}</span>`;
-const cards = items => `<div class="cards">${items.map(([k, v, sub, hint]) => `<div class="card"${hint ? ` title="${esc(hint)}"` : ""}>
-  <div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub || ""}</div></div>`).join("")}</div>`;
-const bucketTag = b => b ? `<span class="tag">${b} · ${esc(BUCKET_NAMES[b] || "")}</span>` : `<span class="muted">nincs besorolva</span>`;
-const sum = xs => xs.reduce((a, b) => a + Number(b || 0), 0);
-const byRisk = (a, b) => (b.stats?.risk_share_pct ?? -1e9) - (a.stats?.risk_share_pct ?? -1e9) || b.weight_pct - a.weight_pct;
-
-// Capital share vs. share of the portfolio's variance, among the measured positions.
-function riskShareHtml(pos, st, hasRun) {
-  if (!pos.length) return none("Nincs nyitott pozíció.");
-  if (st.vol_pct == null) return none(hasRun ? "A kockázati részesedéshez a következő Risk-futás kell (munkanapokon 15:00, kézzel: make risk)." : "Még nincs Risk-mérés.");
-  const rows = pos.filter(x => x.stats?.risk_share_pct != null).sort(byRisk), base = sum(rows.map(x => x.market_value));
-  const cap = x => x.market_value / base * 100, hi = Math.max(...rows.flatMap(x => [cap(x), x.stats.risk_share_pct]));
-  const bar = (v, color) => `<div class="l"><i style="width:${Math.max(0, v) / hi * 82}%;background:var(--${color})"></i><span>${dash(v, 1, "%")}</span></div>`;
-  const t = rows[0];
-  return `<p class="muted" style="margin:0 0 8px;font-size:12px">A legtöbb kockázatot a(z) ${esc(t.symbol)} adja: a befektetett tőke ${num(cap(t), 0)}%-a, a portfólió varianciájának ${num(t.stats.risk_share_pct, 0)}%-a.</p>
-    ${rows.map(x => `<div class="pr"><span title="${esc(x.symbol)}">${esc(x.symbol)}</span><div>${bar(cap(x), "s1")}${bar(x.stats.risk_share_pct, "s2")}</div></div>`).join("")}
-    <div class="legend"><span><i style="background:var(--s1)"></i>részesedés a befektetett tőkéből</span><span><i style="background:var(--s2)"></i>részesedés a kockázatból (variancia)</span></div>`;
-}
-
-// Contribution to the total P&L since entry, in % of NAV: diverging bars around zero.
-function contributionHtml(pos, at, pc, top) {
-  const items = pos.map(x => [x.symbol, pc(x.contribution)]);
-  if (at.closed) items.push(["Lezárt pozíciók", pc(at.closed)]);
-  items.sort((a, b) => b[1] - a[1]);
-  const lo = Math.max(0, -Math.min(...items.map(x => x[1]))), hi = Math.max(0, ...items.map(x => x[1])), k = 68 / (lo + hi || 1), zero = 16 + lo * k;
-  return `<p class="muted" style="margin:0 0 8px;font-size:12px">Hozzájárulás a bekerülés óta, a mai NAV százalékában.
-      ${at.top ? `${esc(top)} nélkül az összes P&L ${signed(pc(at.top.total_without))}% lenne ${signed(pc(at.total))}% helyett.` : ""}</p>
-    ${items.map(([name, v]) => {
-      const w = Math.abs(v) * k, left = v < 0 ? zero - w : zero;
-      return `<div class="dv"><span title="${esc(name)}">${esc(name)}</span><div class="t"><u style="left:${zero}%"></u>
-        <i style="left:${left}%;width:${w}%;background:var(--${v < 0 ? "neg" : "s1"});border-radius:${v < 0 ? "4px 0 0 4px" : "0 4px 4px 0"}"></i>
-        <span style="${v < 0 ? `right:calc(${100 - left}% + 6px)` : `left:calc(${left + w}% + 6px)`}">${signed(v)}</span></div></div>`;
-    }).join("")}`;
-}
-
-function industryHtml(pos) {
-  const groups = {};
-  for (const x of pos) (groups[x.etf ? "ETF (diverzifikált)" : x.industry || "ismeretlen"] ??= []).push(x);
-  const rows = Object.entries(groups).map(([name, xs]) => ({name, w: sum(xs.map(x => x.weight_pct)), c: sum(xs.map(x => x.contribution_pct)),
-    r: xs.some(x => x.stats?.risk_share_pct != null) ? sum(xs.map(x => x.stats?.risk_share_pct)) : null})).sort((a, b) => b.w - a.w);
-  return table([{h: "Iparág (IBKR)", f: x => esc(x.name)}, {h: "Súly % NAV", num: 1, f: x => num(x.w, 1)}, {h: "Kockázat %", num: 1, f: x => dash(x.r, 1)},
-    {h: "Hozam-hozzájárulás % NAV", num: 1, f: x => colored(x.c)}], rows);
-}
-
-function bucketUsageHtml(pos, buckets) {
-  const loose = pos.filter(x => !x.risk_bucket);
-  return Object.entries(buckets).map(([b, cfg]) => {
-    const xs = pos.filter(x => String(x.risk_bucket) === b), vols = xs.map(x => x.stats?.vol_pct).filter(v => v != null);
-    const risk = xs.some(x => x.stats?.risk_share_pct != null) ? sum(xs.map(x => x.stats?.risk_share_pct)) : null;
-    return `<div style="margin:0 0 12px">${limitBar(`${b} · ${cfg.name}`, sum(xs.map(x => x.weight_pct)), cfg.max_weight_pct)}
-      <div class="muted" style="font-size:12px">${xs.length ? `${xs.map(x => `${esc(x.symbol)} ${num(x.weight_pct, 1)}%`).join(" · ")}<br>
-        kockázat ${dash(risk, 1, "%")} · hozam ${colored(sum(xs.map(x => x.contribution_pct)), 2, "% NAV")} · átlagos szórás ${vols.length ? num(sum(vols) / vols.length, 1) + "%" : "–"}` : "nincs pozíció"}</div></div>`;
-  }).join("") + `<p class="muted" style="font-size:12px;margin:0">Nincs besorolva: ${loose.length ? loose.map(x => `${esc(x.symbol)} ${num(x.weight_pct, 1)}%`).join(" · ") : "0 pozíció"}.
-    A besorolás a PM ítélete a vételkor. <a href="#policy">Politika →</a></p>`;
-}
-
-function corrHtml(c, symOf, lim) {
-  const names = c.conids.map(symOf);
-  return `<table class="heat"><tr><th></th>${names.map(n => `<th scope="col">${esc(n)}</th>`).join("")}</tr>${c.matrix.map((row, i) =>
-    `<tr><th scope="row">${esc(names[i])}</th>${row.map((r, j) => i === j || r == null ? `<td class="muted">–</td>` :
-      `<td class="${r > lim.rho ? "hi" : ""}" title="${esc(names[i])} – ${esc(names[j])}: ${dash(r)}" style="background:color-mix(in srgb, var(--${r < 0 ? "neg" : "s1"}) ${Math.round(Math.abs(r) * 65)}%, var(--mid))">${dash(r)}</td>`).join("")}</tr>`).join("")}</table>
-    <p class="muted" style="font-size:12px;margin:8px 0 0">${num(lim.window_days, 0)} nap napi hozamaiból. Keretezve: ${num(lim.rho, 1)} feletti pár (a Risk klaszterlimitje erre épül).</p>`;
-}
-
-// The positions in three views: the live table with its actions, the statistics, and the decision behind the purchase.
-function positionTable(p) {
-  const st = p.stats, idea = r => r.idea_id ? ` <a href="#idea/${esc(r.idea_id)}?step=proposal">ötlet</a>` : "";
-  const symbol = {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b> ${posView === "base" ? `<span class="muted mono">${esc(r.conid)}</span>` : ""}${posView === "entry" ? "" : idea(r)}`};
-  const bucket = {h: "Bucket", f: r => bucketTag(r.risk_bucket)}, weight = {h: "Súly % NAV", num: 1, f: r => num(r.weight_pct)};
-  const review = {h: "Utolsó review", f: r => r.last_review
-    ? `<span class="tag">${esc(r.last_review.recommendation)}</span> <span class="muted">${time(r.last_review.created_at)}</span>` : `<span class="muted">–</span>`};
-  if (posView === "stats") {
-    const days = r => r.entry?.bought_at ? Math.floor((Date.now() - new Date(r.entry.bought_at)) / 864e5) : null;
-    return table([symbol, bucket, weight,
-      {h: "Béta", num: 1, f: r => dash(r.stats?.beta)}, {h: "Béta-hozzájárulás", num: 1, f: r => dash(r.stats?.beta_contribution)},
-      {h: "Szórás % (éves)", num: 1, f: r => dash(r.stats?.vol_pct, 1)}, {h: "Kockázati részesedés %", num: 1, f: r => dash(r.stats?.risk_share_pct, 1)},
-      {h: "Kockázat / súly", num: 1, f: r => dash(r.stats?.risk_to_weight, 2, "×")}, {h: "Hozam %", num: 1, f: r => colored(r.return_pct, 1)},
-      {h: "Hozam-hozzájárulás % NAV", num: 1, f: r => colored(r.contribution_pct)},
-      {h: "Upside a célárig %", num: 1, f: r => dash(r.upside_left_pct, 1) + (r.upside_left_pct != null && r.upside_left_pct <= 0 ? ' <span class="tag">célár elérve</span>' : "")},
-      {h: "Tartás / horizont (nap)", num: 1, f: r => days(r) == null ? "–" : `${days(r)} / ${r.entry.horizon_weeks ? r.entry.horizon_weeks * 7 : "–"}`},
-    ], [...p.positions].sort(byRisk)) + (p.positions.length ? `<p class="muted" style="font-size:12px">Portfólió: béta ${dash(st.beta)}, szórás ${dash(st.vol_pct, 1, "%")},
-      hozam-hozzájárulás ${signed(sum(p.positions.map(x => x.contribution_pct)))}% NAV (a lezárt pozíciók nélkül).
-      Kockázat / súly: 1× fölött a papír több kockázatot ad, mint amennyi tőkét leköt. Célár, horizont: a PM vételi döntéséből.</p>` : "");
-  }
-  if (posView === "entry") return table([symbol, bucket,
-    {h: "Vétel", f: r => r.entry?.bought_at ? `<span style="white-space:nowrap">${esc(new Date(r.entry.bought_at).toLocaleDateString("hu-HU"))}</span>` : "–"}, {h: "Ötletgazda", f: r => esc(r.entry?.by || "–")},
-    {h: "Tézis", f: r => { const t = r.entry?.thesis; return t ? `<span title="${esc(t)}">${esc(t.length > 160 ? t.slice(0, 160) + "…" : t)}</span>` : `<span class="muted">nincs rögzített döntés</span>`; }},
-    {h: "Conviction", num: 1, f: r => r.entry?.conviction ? `${esc(r.entry.conviction)} / 5` : "–"}, {h: "Upside vételkor %", num: 1, f: r => dash(r.entry?.upside_pct, 1)},
-    {h: "Méretét kötő limit", f: r => r.entry?.binding_limit ? esc(RULE_LABEL[r.entry.binding_limit] || r.entry.binding_limit) : "–"}, review,
-    {h: "", f: r => r.idea_id ? `<a href="#idea/${esc(r.idea_id)}?step=proposal" style="white-space:nowrap">Ötlet és döntés →</a>` : ""}], p.positions);
-  return table([symbol, bucket,
-    {h: "Mennyiség", num: 1, f: r => num(r.quantity, 0)}, {h: "Átlagár", num: 1, f: r => num(r.avg_cost)}, {h: "Piaci ár", num: 1, f: r => num(r.market_price)},
-    {h: "Érték", num: 1, f: r => num(r.market_value, 0)}, weight,
-    {h: "Nem realizált P&L", num: 1, f: r => `<span class="${signCls(r.unrealized_pnl)}">${num(r.unrealized_pnl, 0)}</span>`}, review,
-    {h: "", f: r => `<button class="small" data-agent-review="${esc(r.conid)}">🔍 Review</button>
-      <button class="small" data-review="${esc(r.conid)}">Kézi döntés</button>`}], p.positions);
 }
 
 const views = {
@@ -1270,54 +1149,39 @@ const views = {
 
   async portfolio() {
     const p = await api("/api/portfolio");
-    if (p.error) { $view.innerHTML = `<div class="err">Broker nem elérhető: ${esc(p.error)}</div>`; return; }
-    const a = p.account || {}, cur = esc(a.currency || ""), st = p.stats, at = p.attribution, lim = p.limits;
-    const nav = Number(a.net_liquidation) || 0, pos = p.positions, pc = v => nav ? v / nav * 100 : 0;
-    const symOf = conid => pos.find(x => Number(x.conid) === Number(conid))?.symbol;
-    const top = at.top && (symOf(at.top.conid) || "egy lezárt pozíció");
-    $view.innerHTML = cards([
-        ["NAV", num(nav, 0), cur],
-        ["Cash", nav ? `${num(pc(a.total_cash_value), 1)}%` : "–", `${num(a.total_cash_value, 0)} ${cur} · szabad keret ${num(a.available_funds, 0)}`],
-        ["Pozíciók", pos.length, st.effective_n ? `effektív: ${num(st.effective_n, 1)}` : "", "1 / Σ súly² a befektetett tőkére: ennyi egyforma súlyú pozíciónak felel meg"],
-        ["Összes P&L", signed(at.total, 0), `${signed(pc(at.total))}% NAV`, "nem realizált + realizált, jutalékkal, osztalék és kamat nélkül"],
-        ["Nem realizált", signed(at.unrealized, 0), cur],
-        ["Realizált", signed(at.realized, 0), `${cur}, lezárt és részeladás`]]) +
-      cards([
-        [`Béta (${esc(lim.benchmark)})`, dash(st.beta), st.beta == null ? "" : `limit ${num(lim.beta, 1)} · cash nélkül ${num(st.beta_invested)}`, "a pozíciók bétája NAV-súllyal; a cash bétája 0"],
-        ["Szórás, éves", dash(st.vol_pct, 1, "%"), st.benchmark_vol_pct ? `${esc(lim.benchmark)}: ${num(st.benchmark_vol_pct, 1)}%` : "", "a NAV napi hozamának évesített szórása az élő súlyokkal, a cash-t is beleértve"],
-        ["Piaci kockázat aránya", dash(st.market_share_pct, 0, "%"), "a többi egyedi kockázat", `R²: a variancia ennyi részét magyarázza a ${esc(lim.benchmark)} mozgása`],
-        ["Diverzifikációs hányados", dash(st.diversification_ratio), "1,0 = nincs diverzifikáció", "a pozíciók súlyozott átlagos szórása / a portfólió szórása"],
-        ["Effektív kockázati források", dash(st.effective_risk_sources, 1), `${pos.length - st.missing.length} mért pozícióból`, "1 / Σ kockázati részesedés²: ennyi egyforma kockázatú forrásnak felel meg"],
-        ["Top 1 nyerő részesedése", dash(at.top1_share_pct, 0, "%"), at.top ? `top 3: ${num(at.top3_share_pct, 0)}% a nyereségből` : "nincs nyereséges pozíció", "a nyereséges (nyitott és lezárt) papírok összes nyereségéből"]]) +
-      `<p class="muted" style="margin:-4px 0 12px;font-size:12px">Súly és P&L: élő (IBKR), osztalék és kamat nélkül. Béta, szórás, korreláció:
-        ${p.measured_at ? `a Risk utolsó mérése (${time(p.measured_at)}, ${num(lim.window_days, 0)} nap), az élő súlyokkal átszámolva` : "még nincs Risk-mérés"}.
-        VaR, ES, drawdown, stresszteszt: <a href="#risk">Risk fül →</a></p>` +
-      (p.measured_at && st.missing.length ? `<p class="warn" style="margin:0 0 12px">Nincs mérés: ${st.missing.map(c => esc(symOf(c))).join(", ")}
-        (a legutóbbi Risk-futás óta vett papír). A portfólió bétája, szórása és korrelációja nélküle értendő, a következő futásig (munkanapokon 15:00).</p>` : "") +
-      (at.unmatched.length ? `<p class="warn" style="margin:0 0 12px">A realizált P&L hiányos: ${at.unmatched.map(esc).join(", ")} eladásához nincs rögzített vétel a naplóban.</p>` : "") +
-      (pos.length || at.closed ? `<div class="ag-grid"><div class="ag"><h2>Honnan jön a kockázat?</h2>${riskShareHtml(pos, st, !!p.measured_at)}</div>
-        <div class="ag"><h2>Honnan jön a hozam?</h2>${contributionHtml(pos, at, pc, top)}</div></div>` : "") +
-      `<div class="ptools"><h2>Pozíciók</h2><span class="seg" id="pos-view">${Object.entries(POS_VIEWS).map(([k, v]) =>
-        `<button data-pv="${k}">${v}</button>`).join("")}</span></div><div id="pos-table"></div>` +
-      (pos.length ? `<div class="ag-grid" style="margin-top:16px"><div class="ag"><h2>Összetétel: iparág</h2>${industryHtml(pos)}</div>
-        <div class="ag"><h2>Kockázati bucketek a limithez mérve</h2>${bucketUsageHtml(pos, lim.buckets)}</div></div>` : "") +
-      (st.correlation && st.correlation.conids.length > 1 ? `<h2>Korrelációs mátrix</h2><div class="ag" style="overflow-x:auto">${corrHtml(st.correlation, symOf, lim)}</div>` : "") +
-      (a.account ? `<p class="muted">Számla: ${esc(a.account)}</p>` : "");
-
-    const draw = () => {
-      document.querySelectorAll("#pos-view button").forEach(b => b.classList.toggle("on", b.dataset.pv === posView));
-      document.getElementById("pos-table").innerHTML = positionTable(p);
-      $view.querySelectorAll("[data-agent-review]").forEach(btn => btn.addEventListener("click", () => {
-        const x = pos.find(x => String(x.conid) === btn.dataset.agentReview);
-        startPositionReview(x.conid, x.symbol);
-      }));
-      $view.querySelectorAll("[data-review]").forEach(btn => btn.addEventListener("click", () => {
-        const x = pos.find(x => String(x.conid) === btn.dataset.review);
-        openReview(x.conid, x.symbol, x.weight_pct);
-      }));
-    };
-    document.querySelectorAll("#pos-view button").forEach(b => b.addEventListener("click", () => { posView = b.dataset.pv; draw(); }));
-    draw();
+    const a = p.account || {};
+    const cur = esc(a.currency || "");
+    let html = p.error ? `<div class="err">Broker nem elérhető: ${esc(p.error)}</div>` : "";
+    html += `<div class="cards">
+      ${[["NAV", a.net_liquidation], ["Cash", a.total_cash_value], ["Szabad keret", a.available_funds],
+         ["Pozíciók", p.positions.length, 0]].map(([k, v, d]) =>
+        `<div class="card"><div class="k">${k}</div><div class="v">${num(v, d ?? 0)} ${d === 0 ? "" : cur}</div></div>`).join("")}
+    </div>`;
+    html += table([
+      {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b> <span class="muted mono">${esc(r.conid)}</span>` +
+        (r.idea_id ? ` <a href="#idea/${esc(r.idea_id)}">ötlet</a>` : "")},
+      {h: "Mennyiség", num: 1, f: r => num(r.quantity, 0)},
+      {h: "Átlagár", num: 1, f: r => num(r.avg_cost)},
+      {h: "Piaci ár", num: 1, f: r => num(r.market_price)},
+      {h: "Érték", num: 1, f: r => num(r.market_value, 0)},
+      {h: "Súly %", num: 1, f: r => num(r.weight_pct)},
+      {h: "Nem realizált P&L", num: 1, f: r => `<span class="${signCls(r.unrealized_pnl)}">${num(r.unrealized_pnl, 0)}</span>`},
+      {h: "Utolsó review", f: r => r.last_review
+        ? `<span class="tag">${esc(r.last_review.recommendation)}</span> <span class="muted">${time(r.last_review.created_at)}</span>`
+        : `<span class="muted">–</span>`},
+      {h: "", f: r => `<button class="small" data-agent-review="${esc(r.conid)}">🔍 Review</button>
+        <button class="small" data-review="${esc(r.conid)}">Kézi döntés</button>`},
+    ], p.positions);
+    if (a.account) html += `<p class="muted">Számla: ${esc(a.account)}</p>`;
+    $view.innerHTML = html;
+    $view.querySelectorAll("[data-agent-review]").forEach(btn => btn.addEventListener("click", () => {
+      const pos = p.positions.find(x => String(x.conid) === btn.dataset.agentReview);
+      startPositionReview(pos.conid, pos.symbol);
+    }));
+    $view.querySelectorAll("[data-review]").forEach(btn => btn.addEventListener("click", () => {
+      const pos = p.positions.find(x => String(x.conid) === btn.dataset.review);
+      openReview(pos.conid, pos.symbol, pos.weight_pct);
+    }));
   },
 
   async flows() {
@@ -1432,10 +1296,7 @@ const views = {
       {h: "Összefoglaló", f: e => esc(e.summary.length > 200 ? e.summary.slice(0, 200) + "…" : e.summary)},
     ], ev);
     $view.innerHTML = html;
-    // ?step=<kind> (from the Portfólió tab) opens on that step, eg. the PM's proposal; default: the idea's last step.
-    const step0 = new URLSearchParams(location.hash.split("?")[1] || "").get("step");
-    const asked = step0 ? ev.map(e => e.phase === "ötlet" && e.kind).lastIndexOf(step0) : -1;
-    let sel = asked >= 0 ? asked : Math.max(0, ev.map(e => e.phase).lastIndexOf("ötlet")), upto = ev.length - 1, timer = null;
+    let sel = Math.max(0, ev.map(e => e.phase).lastIndexOf("ötlet")), upto = ev.length - 1, timer = null;
     const draw = () => {
       document.getElementById("g-svg").innerHTML = ideaGraphSvg(ev, sel, upto);
       document.getElementById("ev-panel").innerHTML = `<div class="ev"><div class="meta"><b>${sel + 1}. lépés · ${esc(ev[sel].role)}</b></div></div>` +

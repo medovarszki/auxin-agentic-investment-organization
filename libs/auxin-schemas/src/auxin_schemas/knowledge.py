@@ -3,10 +3,12 @@
 The LLM agents never write these; they read them through the knowledge MCP tools.
 """
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from auxin_schemas.metadata import MessageType
 
 
 class _Model(BaseModel):
@@ -69,6 +71,56 @@ class Lesson(_Model):
     symbol: str | None = None
     return_pct: float | None = None
     task_id: str | None = None
+
+
+# The LLM tasks a human can give feedback on: the agent and the message type that starts the task. Execution and Risk
+# are deterministic (no prompt): changing them is a code change.
+FEEDBACK_TASKS = {
+    "research": (MessageType.SCAN_TRIGGER, MessageType.REVIEW_REQUEST, MessageType.DECISION_OUTCOME),
+    "portfolio-manager": (MessageType.IDEA,),
+}
+
+
+class Feedback(_Model):
+    """The human's correction on one step of a flow, for the agent that made it. While active, the runtime adds it to
+    the prompt of every later task of the same type (scope `instrument`: only when the task is about that conid).
+    The text never changes, only `active` does, so it stays traceable what an agent was told."""
+
+    id: UUID = Field(default_factory=uuid4)
+    agent: str
+    task_type: MessageType
+    scope: Literal["all", "instrument"] = "all"
+    text: str = Field(min_length=1, max_length=2000)
+    conid: int | None = Field(default=None, gt=0)  # the source step's instrument
+    symbol: str | None = None
+    source_id: UUID | None = None  # the decision-log row or lesson it was written on; None: the task as a whole
+    source_kind: str = Field(min_length=1)  # that row's kind (idea, idea_reject, review…), `lesson` or the task type
+    source_summary: str = ""  # what the agent had written there, as context for the feedback
+    idea_id: UUID | None = None
+    task_id: str | None = None  # the task that produced the source step
+    trace_id: str | None = None
+    active: bool = True
+
+    @model_validator(mode="after")
+    def _target_and_scope(self) -> "Feedback":
+        if self.task_type not in FEEDBACK_TASKS.get(self.agent, ()):
+            raise ValueError(f"no feedback for {self.agent} on {self.task_type}: not an LLM task")
+        if self.scope == "instrument" and self.conid is None:
+            raise ValueError("scope `instrument` needs a conid")
+        return self
+
+
+class FeedbackActive(_Model):
+    active: bool
+
+
+class FeedbackRequest(_Model):
+    """The runtime asks, before an LLM task, for the feedback it has to follow."""
+
+    agent: str = Field(min_length=1)
+    task_type: MessageType
+    task_id: str = Field(min_length=1)
+    conid: int | None = Field(default=None, gt=0)  # the instrument the task is about; None: a scan
 
 
 class ActivityKind(StrEnum):

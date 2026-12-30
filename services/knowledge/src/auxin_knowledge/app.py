@@ -11,17 +11,21 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import UUID
 
 import uvicorn
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from mcp.server import MCPServer
 
 from auxin_knowledge import repo
-from auxin_knowledge.db import ActivityRow, CompanyNoteRow, Decision, LessonRow, RiskSnapshotRow, make_engine
+from auxin_knowledge.db import (
+    ActivityRow, CompanyNoteRow, Decision, FeedbackRow, LessonRow, RiskSnapshotRow, make_engine,
+)
 from auxin_schemas.knowledge import (
-    Activity, CompanyNote, DecisionKind, DecisionRecord, Lesson, RiskSnapshot, Written,
+    Activity, CompanyNote, DecisionKind, DecisionRecord, Feedback, FeedbackActive, FeedbackRequest, Lesson,
+    RiskSnapshot, Written,
 )
 
 log = logging.getLogger("auxin.knowledge")
@@ -100,6 +104,30 @@ async def post_company_note(note: CompanyNote) -> Written:
 @api.post("/lessons", status_code=201)
 async def post_lesson(lesson: Lesson) -> Written:
     return _logged("lessons", await repo.write(engine, LessonRow, lesson))
+
+
+# Feedback has no MCP tool on purpose: each agent gets its own through its prompt (the runtime adds it), and the
+# Portfolio Manager must not see what Research was told, so its view stays independent.
+
+
+@api.post("/feedback", status_code=201)
+async def post_feedback(feedback: Feedback) -> Written:
+    return _logged("feedback", await repo.write(engine, FeedbackRow, feedback))
+
+
+@api.patch("/feedback/{feedback_id}")
+async def patch_feedback(feedback_id: UUID, body: FeedbackActive) -> dict:
+    """Switches a feedback on or off."""
+    if not await repo.set_feedback_active(engine, feedback_id, body.active):
+        raise HTTPException(404, "unknown feedback")
+    log.info(json.dumps({"event": "feedback_switched", "id": str(feedback_id), "active": body.active}))
+    return {"id": str(feedback_id), "active": body.active}
+
+
+@api.post("/feedback/apply")
+async def post_feedback_apply(request: FeedbackRequest) -> list[dict]:
+    """The active feedback for an LLM task that is about to start; recorded as given to that task."""
+    return await repo.apply_feedback(engine, request)
 
 
 @api.post("/activity", status_code=201)

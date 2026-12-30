@@ -84,6 +84,38 @@ class LessonRow(Base):
     __table_args__ = (Index("ix_lessons_search", "search", postgresql_using="gin"),)
 
 
+class FeedbackRow(Base):
+    """The human's feedback on an agent's step (auxin_schemas.knowledge.Feedback); only `active` ever changes."""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    agent: Mapped[str] = mapped_column(Text, index=True)
+    task_type: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    conid: Mapped[int | None] = mapped_column(BigInteger)
+    symbol: Mapped[str | None] = mapped_column(Text)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID, index=True)
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_summary: Mapped[str] = mapped_column(Text)
+    idea_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    task_id: Mapped[str | None] = mapped_column(Text, index=True)
+    trace_id: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class FeedbackUseRow(Base):
+    """Which task got which feedback in its prompt."""
+
+    __tablename__ = "feedback_uses"
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    task_id: Mapped[str] = mapped_column(Text, primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ActivityRow(Base):
     """LLM task steps as they happen (tool calls, results, text): the dashboard's live view. Operational, not memory."""
 

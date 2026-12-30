@@ -14,7 +14,7 @@ from auxin_schemas.domain import (
     DecisionOutcome, Holding, IdeaReject, Instrument, LessonDraft, MarketScanResult, Order, PMDecision,
     Proposal, ProposalReject, ReviewRequest, ReviewResult, parse_idea,
 )
-from auxin_schemas.knowledge import DecisionKind, DecisionRecord, Lesson
+from auxin_schemas.knowledge import DecisionKind, DecisionRecord, FeedbackRequest, Lesson
 from auxin_schemas.metadata import MessageType
 from auxin_schemas.task import TaskState
 
@@ -22,7 +22,7 @@ from auxin_runtime.descriptor import AgentDescriptor, build_options, require_sub
 from auxin_runtime.execution import execute, execute_pending
 from auxin_runtime.ibkr import read_tools
 from auxin_runtime.risk import risk
-from auxin_runtime.knowledge import get_decisions, knowledge_url, record_decision, record_lesson
+from auxin_runtime.knowledge import apply_feedback, get_decisions, knowledge_url, record_decision, record_lesson
 from auxin_schemas.rules import (
     Cooldown, GateReject, active_cooldowns, check_revisit, precheck_idea, size_buy, size_sell,
 )
@@ -66,6 +66,34 @@ def _cooldown_note(cooldowns: dict[int, Cooldown]) -> str:
         "`rejected_on`. Without that the runtime drops the idea before it reaches the Portfolio Manager.\n\n"
         f"```json\n{json.dumps(listed, indent=2, ensure_ascii=False)}\n```\n"
     )
+
+
+def feedback_note(items: list[dict]) -> str:
+    """The human's active feedback for this kind of task, appended to the prompt, so it never depends on a tool call."""
+    if not items:
+        return ""
+    listed = [{"given_on": i["created_at"][:10], "feedback": i["text"],
+               "applies_to": f"only {i.get('symbol') or 'the instrument'} (conid {i['conid']})"
+               if i["scope"] == "instrument" else "every task of this kind",
+               "written_about": " ".join(filter(None, [i.get("symbol"), i["source_kind"]]))
+               + (f": {i['source_summary']}" if i.get("source_summary") else "")} for i in items]
+    return (
+        "\n\n## Feedback from the CEO (human)\n"
+        "The human at the top of the organization reviewed your earlier work on this kind of task and left the "
+        "corrections below. They are standing instructions: before you finish, go through them one by one and follow "
+        "every one that fits the case at hand (`applies_to` is its scope). If two contradict each other, the later "
+        "one wins. They do not relax the portfolio rules, the evidence requirements or the output format. "
+        "`written_about` is only context: the earlier output the feedback was written on, not today's case. "
+        "Where a feedback changed your result, or you could not follow it, say so in a short clause of your rationale "
+        "(or of the lesson).\n\n"
+        f"```json\n{json.dumps(listed, indent=2, ensure_ascii=False)}\n```\n"
+    )
+
+
+async def _feedback(desc: AgentDescriptor, msg: Incoming, conid: int | None = None) -> str:
+    """The prompt block with the human's feedback for this task; the knowledge service records what the task got."""
+    return feedback_note(await apply_feedback(
+        FeedbackRequest(agent=desc.name, task_type=msg.meta.type, task_id=msg.task_id, conid=conid)))
 
 
 def _bucket_definitions(agent_dir: Path) -> str:
@@ -127,7 +155,8 @@ def research(desc: AgentDescriptor, agent_dir: Path) -> Handler:
 
     async def lesson(msg: Incoming) -> dict:
         outcome = DecisionOutcome.model_validate(msg.payload)
-        out, usage = await _llm(desc, _prompt(agent_dir, "outcome", msg.payload), lesson_options, LessonDraft, msg)
+        prompt = _prompt(agent_dir, "outcome", msg.payload) + await _feedback(desc, msg, outcome.conid)
+        out, usage = await _llm(desc, prompt, lesson_options, LessonDraft, msg)
         written = await record_lesson(Lesson(
             id=uuid.uuid5(outcome.decision_id, "lesson"), agent=desc.name, lesson=out.lesson,
             decision_id=outcome.decision_id, conid=outcome.conid, symbol=outcome.symbol,
@@ -137,7 +166,8 @@ def research(desc: AgentDescriptor, agent_dir: Path) -> Handler:
     async def review(msg: Incoming) -> dict:
         request = ReviewRequest.model_validate(msg.payload)
         inst = request.holding.instrument
-        out, usage = await _llm(desc, _prompt(agent_dir, "review", msg.payload), review_options, ReviewResult, msg)
+        prompt = _prompt(agent_dir, "review", msg.payload) + await _feedback(desc, msg, inst.conid)
+        out, usage = await _llm(desc, prompt, review_options, ReviewResult, msg)
         out = out.model_copy(update={"conid": inst.conid})
         await record_decision(DecisionRecord(
             id=uuid.uuid5(uuid.NAMESPACE_URL, f"review/{msg.task_id}"), kind=DecisionKind.REVIEW, agent=desc.name,
@@ -154,7 +184,8 @@ def research(desc: AgentDescriptor, agent_dir: Path) -> Handler:
         bucket = scan_bucket(msg.payload, rules)
         cooldowns = await _cooldowns(rules)
         prompt = ((agent_dir / "prompts" / f"{trigger}.md").read_text() + _cooldown_note(cooldowns)
-                  + (bucket_focus_note(bucket, rules, _bucket_definitions(agent_dir)) if bucket else ""))
+                  + (bucket_focus_note(bucket, rules, _bucket_definitions(agent_dir)) if bucket else "")
+                  + await _feedback(desc, msg))
         record = await run_task(desc.name, prompt, scan_options, MarketScanResult, task_id=msg.task_id,
                                 trace_id=msg.meta.trace_id)
         if record.state is not TaskState.COMPLETED:
@@ -248,7 +279,8 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
         conid = idea.instrument.conid
         cooldown = (await _cooldowns(rules, conid)).get(conid) if conid else None
         payload = msg.payload | ({"prior_rejection": cooldown.as_prompt()} if cooldown else {})
-        out, usage = await _llm(desc, _prompt(agent_dir, "idea", payload), options, PMDecision, msg)
+        prompt = _prompt(agent_dir, "idea", payload) + await _feedback(desc, msg, conid)
+        out, usage = await _llm(desc, prompt, options, PMDecision, msg)
         if out.decision == "REJECT":
             await reject_idea(out.rationale, None, {"risk_bucket": out.risk_bucket,
                                                     "reject_basis": out.reject_basis or "thesis",

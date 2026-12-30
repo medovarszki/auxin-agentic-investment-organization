@@ -54,11 +54,12 @@ decision_rights:
     - {name: Kockázati limitek felügyelete, rights: {risk: checks}}
     - {name: Kockázati limit módosítása, rights: {risk: proposes, human: decides}}
     - {name: "Szabály, skill, prompt módosítása", rights: {human: decides}}
+    - {name: "Visszajelzés egy ágens lépésére (a következő azonos feladatától kötelező)", rights: {human: decides}}
 
 # A szervezet tetején álló ember (a dashboardon: CEO (human)); nem agent, nincs leírója.
 human:
   name: CEO (human)
-  description: A szervezet tulajdonosa és legfelső döntéshozója. Neki jelent a Portfolio Manager és a független Risk; jóváhagyja a szabály-, skill- és promptmódosítást, és a dashboardon beavatkozhat.
+  description: A szervezet tulajdonosa és legfelső döntéshozója. Neki jelent a Portfolio Manager és a független Risk; jóváhagyja a szabály-, skill- és promptmódosítást, a dashboardon beavatkozhat, és visszajelzéssel taníthatja a Researchöt és a Portfolio Managert.
   role: approver
   # Tech demo, paper számla: megbízáshoz nem kell emberi jóváhagyás (élő számlánál újra kötelező)
   approves: [skill_change, rule_change, prompt_change]

@@ -5,7 +5,8 @@ Postgres in read-only sessions (`default_transaction_read_only=on`: any write fa
 both on a PAPER account only and one flow at a time: a scan_trigger to Research, like `make scan` (Mihály,
 2026-10-30), and a manually entered idea (Mihály, 2026-10-31): recorded in the decision log through the knowledge
 REST, then sent to the Portfolio Manager like a Research idea. The live view follows both from the task store, the
-decision log and the agents' activity steps.
+decision log and the agents' activity steps. The human's feedback on an agent's step (Mihály, 2026-12-30) also goes
+through the knowledge REST; it starts no flow, the agent gets it with its next task of the same type.
 """
 import asyncio
 import json
@@ -29,9 +30,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from auxin_a2a.client import new_trace_id, send, task_summary
 from auxin_a2a.store import database_url
 from auxin_runtime.ibkr import read_tools
-from auxin_runtime.knowledge import record_decision
+from auxin_runtime.knowledge import record_decision, record_feedback, set_feedback_active
 from auxin_schemas.domain import InstrumentRef, ManualIdea, ReviewResult
-from auxin_schemas.knowledge import DecisionKind, DecisionRecord
+from auxin_schemas.knowledge import DecisionKind, DecisionRecord, Feedback, FeedbackActive
 from auxin_schemas.metadata import MessageType
 from auxin_schemas.portfolio import portfolio_stats, realized_pnl, return_attribution
 from auxin_schemas.risk import backtest, breach_ages, breach_key
@@ -243,8 +244,15 @@ async def flow(trace_id: str) -> dict:
         raise HTTPException(404, "unknown trace")
     for d in decisions:
         d.pop("search", None)
+        d["payload"], d["snapshot"] = _json(d["payload"]), _json(d["snapshot"])
+    tasks = [_task(t, detail=True) for t in tasks]
+    for t in tasks:  # the scan as a whole (what it missed); every other LLM task has its own decision-log row
+        if t["type"] == MessageType.SCAN_TRIGGER and t["agent"] == "research":
+            t["feedback_target"] = {"agent": t["agent"], "task_type": t["type"]}
+            t["feedback"] = await _rows("SELECT * FROM feedback WHERE source_id IS NULL AND task_id = :id "
+                                        "ORDER BY created_at", id=t["task_id"])
     return {"trace_id": trace_id, "jaeger_url": await _jaeger_url(trace_id),
-            "tasks": await _with_tokens([_task(t, detail=True) for t in tasks]), "decisions": decisions}
+            "tasks": await _with_tokens(tasks), "decisions": await _with_feedback(decisions)}
 
 
 @app.get("/api/decisions")
@@ -268,6 +276,45 @@ def _role(row: dict) -> str:
     if row["kind"] in ("idea_reject", "proposal_reject") and (_json(row.get("payload")) or {}).get("rule"):
         return "Szabálykapu"
     return AGENT_ROLES.get(row["agent"], row["agent"])
+
+
+def _feedback_target(row: dict) -> dict | None:
+    """Whom feedback on this step teaches: the agent and the LLM task that takes this step (today, for old rows too).
+    None for a deterministic step (rule gate, sizing, Risk, Execution, evaluator) and for a human one."""
+    kind, payload = row["kind"], row.get("payload") or {}
+    if row["agent"] in (MANUAL_AGENT, "risk"):
+        return None
+    if kind == "idea":
+        return {"agent": "research", "task_type": MessageType.SCAN_TRIGGER.value}
+    if kind == "review":
+        return {"agent": "research", "task_type": MessageType.REVIEW_REQUEST.value}
+    if kind == "lesson":
+        return {"agent": "research", "task_type": MessageType.DECISION_OUTCOME.value}
+    if (kind == "proposal" or (kind in ("idea_reject", "proposal_reject") and not payload.get("rule"))
+            or (kind == "order" and (payload.get("order") or {}).get("side") == "BUY")):
+        return {"agent": "portfolio-manager", "task_type": MessageType.IDEA.value}
+    return None
+
+
+async def _with_feedback(events: list[dict]) -> list[dict]:
+    """Marks the steps a human can give feedback on (`feedback_target`), with the feedback written on them
+    (`feedback`; for an idea also what was written on its scan as a whole) and the earlier feedback the agent got in
+    its prompt when it took the step (`applied`)."""
+    steps = [e for e in events if _feedback_target(e) and e.get("id")]
+    if not steps:
+        return events
+    tasks = list({e["task_id"] for e in steps if e.get("task_id")})
+    given = await _rows("SELECT * FROM feedback WHERE source_id = ANY(:ids) "
+                        "OR (source_id IS NULL AND task_id = ANY(:tasks)) ORDER BY created_at",
+                        ids=[e["id"] for e in steps], tasks=tasks)
+    applied = await _rows("SELECT u.task_id AS used_by, f.* FROM feedback_uses u JOIN feedback f ON f.id = u.feedback_id "
+                          "WHERE u.task_id = ANY(:tasks) ORDER BY f.created_at", tasks=tasks)
+    for e in steps:
+        e["feedback_target"] = _feedback_target(e)
+        e["feedback"] = [f for f in given if f["source_id"] == e["id"]
+                         or (e["kind"] == "idea" and f["source_id"] is None and f["task_id"] == e.get("task_id"))]
+        e["applied"] = [f for f in applied if f["used_by"] == e.get("task_id")]
+    return events
 
 
 def _idea_status(kinds: set[str], reject: dict | None) -> tuple[str, str]:
@@ -303,7 +350,7 @@ async def ideas(limit: int = 500) -> list[dict]:
     rows = await _rows(
         """SELECT i.idea_id, i.created_at, i.agent, i.symbol, i.conid, i.summary AS thesis,
                   i.payload->'instrument'->>'name' AS name, i.trace_id, e.kinds, e.last_event_at, e.reject, e.fill,
-                  e.order_summary
+                  e.order_summary, (SELECT count(*) FROM feedback f WHERE f.idea_id = i.idea_id) AS feedback_n
            FROM decisions i LEFT JOIN LATERAL (
              SELECT array_agg(DISTINCT kind) AS kinds, max(created_at) AS last_event_at,
                     (array_agg(json_build_object('kind', kind, 'agent', agent, 'summary', summary, 'payload', payload)
@@ -358,7 +405,7 @@ async def idea(idea_id: str) -> dict:
         rows += after
         outcome_ids = [r["decision_id"] for r in after if r["kind"] == "decision_outcome"]
         if outcome_ids:
-            lessons = await _rows("SELECT created_at, agent, lesson, return_pct, decision_id FROM lessons "
+            lessons = await _rows("SELECT id, created_at, agent, lesson, return_pct, decision_id, task_id FROM lessons "
                                   "WHERE decision_id = ANY(:ids) ORDER BY created_at", ids=outcome_ids)
     events = []
     for r in rows:
@@ -369,7 +416,7 @@ async def idea(idea_id: str) -> dict:
         if r["phase"] == "ötlet" and (gate := _gate_pass(r)):
             events.append(gate)
     for lesson in lessons:
-        events.append({"kind": "lesson", "role": AGENT_ROLES.get(lesson["agent"], lesson["agent"]),
+        events.append({"id": lesson["id"], "task_id": lesson["task_id"], "kind": "lesson", "role": AGENT_ROLES.get(lesson["agent"], lesson["agent"]),
                        "agent": lesson["agent"], "phase": "utókövetés", "created_at": lesson["created_at"],
                        "symbol": head["symbol"], "trace_id": None, "summary": lesson["lesson"],
                        "payload": {"return_pct": lesson["return_pct"]}, "snapshot": None})
@@ -379,7 +426,7 @@ async def idea(idea_id: str) -> dict:
         status = "Lezárva"
     traces = [{"trace_id": t, "jaeger_url": await _jaeger_url(t)}
               for t in dict.fromkeys(r["trace_id"] for r in rows if r["trace_id"])]
-    return {"idea": head, "category": category, "status": status, "events": events, "traces": traces}
+    return {"idea": head, "category": category, "status": status, "events": await _with_feedback(events), "traces": traces}
 
 
 _scans: set[asyncio.Task] = set()  # flows started here (scan or manual idea), still followed (the send returns at the final state)
@@ -567,7 +614,7 @@ async def live(trace_id: str) -> dict:
     """One flow as it runs: its tasks, its decision-log rows (with roles) and every LLM step recorded so far."""
     tasks = await _rows(f"SELECT {TASK_COLUMNS}, last_updated FROM a2a_tasks WHERE metadata->>'trace_id' = :t "
                         "ORDER BY last_updated", t=trace_id)
-    decisions = await _rows("SELECT id, created_at, kind, agent, symbol, summary, idea_id, payload, trace_id "
+    decisions = await _rows("SELECT id, created_at, kind, agent, symbol, conid, summary, idea_id, payload, trace_id, task_id "
                             "FROM decisions WHERE trace_id = :t ORDER BY created_at", t=trace_id)
     activity = await _rows("SELECT created_at, agent, task_id, seq, kind, name, text, is_error FROM agent_activity "
                            "WHERE trace_id = :t ORDER BY created_at, seq", t=trace_id)
@@ -580,7 +627,7 @@ async def live(trace_id: str) -> dict:
     starting = any(not s.done() for s in _scans) and not tasks
     running = starting or any(t["state"] in ("SUBMITTED", "WORKING") for t in tasks)
     return {"trace_id": trace_id, "running": running, "outcome": None if running else await _outcome(trace_id),
-            "tasks": tasks, "decisions": events, "activity": activity}
+            "tasks": tasks, "decisions": await _with_feedback(events), "activity": activity}
 
 
 @app.get("/api/tasks")
@@ -779,12 +826,105 @@ async def risk() -> dict:
 
 @app.get("/api/outcomes")
 async def outcomes() -> dict:
-    """Closed positions (decision_outcome events) and the lessons drawn from them."""
+    """Closed positions (decision_outcome events) and the lessons Research drew from them."""
     closed = await _rows("SELECT created_at, symbol, conid, decision_id, payload, trace_id FROM decisions "
                          "WHERE kind = 'decision_outcome' ORDER BY created_at DESC")
+    for c in closed:
+        c["payload"] = _json(c["payload"])
     lessons = await _rows("SELECT created_at, symbol, conid, decision_id, return_pct, lesson FROM lessons "
                           "ORDER BY created_at DESC")
     return {"closed": closed, "lessons": lessons}
+
+
+class FeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: uuid.UUID | None = None  # the decision-log row or lesson it is about
+    task_id: str | None = None  # or a scan task as a whole
+    text: str = Field(min_length=1, max_length=2000)
+    scope: Literal["all", "instrument"] = "all"
+
+
+async def _feedback_source(body: FeedbackIn) -> dict | None:
+    """The step the feedback is written on, from the database: the page only names it."""
+    if body.source_id:
+        rows = await _rows(
+            """SELECT id, kind, agent, conid, symbol, summary, payload, idea_id, task_id, trace_id, created_at
+               FROM decisions WHERE id = :id""", id=body.source_id) or await _rows(
+            """SELECT l.id, 'lesson' AS kind, l.agent, l.conid, l.symbol, l.lesson AS summary, NULL AS payload,
+                      NULL AS idea_id, l.task_id, d.trace_id, l.created_at
+               FROM lessons l LEFT JOIN decisions d ON d.kind = 'decision_outcome' AND d.decision_id = l.decision_id
+               WHERE l.id = :id LIMIT 1""", id=body.source_id)
+        for r in rows:
+            r["payload"] = _json(r["payload"])
+            r["target"] = _feedback_target(r)
+            if r["idea_id"] is None and r["conid"]:  # a review or lesson: the idea that opened the position
+                opened = await _rows(
+                    """SELECT idea_id FROM decisions WHERE kind = 'fill' AND idea_id IS NOT NULL AND conid = :conid
+                         AND created_at <= :at ORDER BY created_at DESC LIMIT 1""", conid=r["conid"], at=r["created_at"])
+                r["idea_id"] = opened[0]["idea_id"] if opened else None
+    else:
+        rows = await _rows(f"SELECT {TASK_COLUMNS} FROM a2a_tasks WHERE id = :id AND owner = 'research' "
+                           "AND metadata->>'type' = 'scan_trigger'", id=body.task_id)
+        for r in rows:
+            r |= {"id": None, "kind": r["type"], "conid": None, "symbol": None, "idea_id": None, "summary": r["subject"],
+                  "target": {"agent": r["agent"], "task_type": r["type"]}}
+    return rows[0] if rows else None
+
+
+@app.get("/api/feedback")
+async def feedback() -> list[dict]:
+    """Every feedback, newest first, with how many tasks got it and the latest five of them."""
+    rows = await _rows(
+        """SELECT f.*, u.uses, u.recent FROM feedback f LEFT JOIN LATERAL (
+             SELECT count(*) AS uses, (array_agg(json_build_object('at', u.created_at, 'subject', t.metadata->>'subject',
+                      'trace_id', t.metadata->>'trace_id') ORDER BY u.created_at DESC))[1:5] AS recent
+             FROM feedback_uses u LEFT JOIN a2a_tasks t ON t.id = u.task_id WHERE u.feedback_id = f.id) u ON true
+           ORDER BY f.created_at DESC""")
+    for r in rows:
+        r["recent"] = [_json(x) for x in r["recent"] or []]
+    return rows
+
+
+@app.post("/api/feedback", status_code=201)
+async def add_feedback(body: FeedbackIn) -> dict:
+    """The human's feedback on one step of a flow; active at once: the agent gets it with every later task of the same
+    type (scope `instrument`: only about the same instrument). Writes the knowledge base only, starts nothing."""
+    if (body.source_id is None) == (body.task_id is None):
+        raise HTTPException(422, {"message": "exactly one of source_id and task_id is needed"})
+    if not body.text.strip():
+        raise HTTPException(422, {"message": "the feedback is empty"})
+    source = await _feedback_source(body)
+    if not source:
+        raise HTTPException(404, {"message": "unknown step"})
+    if not source["target"]:
+        raise HTTPException(422, {"message": "a deterministic or human step: no agent learns from feedback on it"})
+    if body.scope == "instrument" and not source["conid"]:
+        raise HTTPException(422, {"message": "this step has no instrument"})
+    record = Feedback(
+        **source["target"], scope=body.scope, text=body.text.strip(), conid=source["conid"], symbol=source["symbol"],
+        source_id=source["id"], source_kind=source["kind"], source_summary=(source["summary"] or "")[:500],
+        idea_id=source["idea_id"], task_id=source["task_id"], trace_id=source["trace_id"])
+    try:
+        written = await record_feedback(record)
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, {"message": f"knowledge service: {type(exc).__name__}: {exc}"}) from None
+    if not written:
+        raise HTTPException(503, {"message": "knowledge service not configured"})
+    log.info(json.dumps({"event": "feedback_added", "id": str(record.id), "agent": record.agent,
+                         "task_type": record.task_type, "scope": record.scope, "symbol": record.symbol}))
+    return {"id": str(record.id)}
+
+
+@app.post("/api/feedback/{feedback_id}/active")
+async def switch_feedback(feedback_id: uuid.UUID, body: FeedbackActive) -> dict:
+    """Switches a feedback on or off; its text cannot be edited (what an agent was told stays traceable)."""
+    try:
+        return await set_feedback_active(str(feedback_id), body.active)
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(exc.response.status_code, {"message": "unknown feedback"}) from None
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, {"message": f"knowledge service: {type(exc).__name__}: {exc}"}) from None
 
 
 def main() -> int:
