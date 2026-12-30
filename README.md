@@ -126,6 +126,7 @@ Előfeltétel: Docker CE, `make`, `uv`, a repó mellett az [ibkrfacade](https://
 make build && make up      # broker stack, Postgres, tudásbázis, agentek, scheduler, Jaeger, dashboard
 make ui                    # dashboard: http://localhost:8080, Jaeger: http://localhost:16686
 make down                  # az Auxin leállítása (a broker stacké: make ibkr-down)
+make ibkr-restart          # csak az IB Gateway újraindítása, friss IBKR-belépéssel (a make ibkr-down előtt make down kell)
 ```
 
 Kézi indítás és ellenőrzés:

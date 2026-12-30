@@ -4,7 +4,7 @@ IBKRFACADE_DIR ?= ../ibkrfacade
 IBKR = cd $(IBKRFACADE_DIR) && docker compose
 PSQL = $(COMPOSE) exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -P pager=off -c "$$0"'
 
-.PHONY: test validate base build up ibkr-up ibkr-down ibkr-check mcp-check kb-check scan review risk risks run-job tasks decisions db-revision execute-pending logs \
+.PHONY: test validate base build up ibkr-up ibkr-down ibkr-restart ibkr-check mcp-check kb-check scan review risk risks run-job tasks decisions db-revision execute-pending logs \
 	ui scan-local egress-test down
 
 test:            ## unit tests
@@ -25,8 +25,11 @@ up: ibkr-up      ## broker stack, egress proxy, Postgres, knowledge service, age
 ibkr-up:         ## the ibkrfacade stack (gateway, Redis, facade), built from its checkout
 	$(IBKR) up -d --build
 
-ibkr-down:
+ibkr-down:       ## the broker stack; run make down first (execution and mcp-ibkr hold the ibkr-backend network)
 	$(IBKR) down
+
+ibkr-restart:    ## IB Gateway only: fresh IBKR login (e.g. after a competing live session); the network stays
+	$(IBKR) restart ib-gateway
 
 scan: up         ## A2A scan_trigger to Research (Market & Sentiment); follows the task, prints the result JSON. Optional: bucket=1..4 (ideas from that risk bucket only)
 	$(COMPOSE) run --rm operator trigger --to research $(if $(bucket),--payload '{"risk_bucket": $(bucket)}')
