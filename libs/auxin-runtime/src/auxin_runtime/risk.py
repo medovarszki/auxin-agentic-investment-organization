@@ -23,8 +23,8 @@ from auxin_schemas.domain import Order, ReviewResult
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord, RiskSnapshot
 from auxin_schemas.metadata import MessageType
 from auxin_schemas.risk import (
-    Position, align, average_volume, beta, breaches, bucket_stats, daily_returns, historical_scenarios, market_shocks,
-    measure, pre_trade_violations, reduction_plan, risk_off, volatility_pct,
+    Position, align, average_volume, beta, breaches, bucket_stats, covariance_matrix, daily_returns, historical_scenarios,
+    market_shocks, measure, pre_trade_violations, reduction_plan, risk_off, volatility_pct,
 )
 
 from auxin_runtime.descriptor import AgentDescriptor
@@ -133,6 +133,7 @@ async def _pending_sells() -> set[int]:
 
 async def daily(msg: Incoming, rules: dict) -> dict:
     nav, book, m, market = await _measure(rules)
+    m["covariance"] = covariance_matrix(book, market["benchmark"])  # for the dashboard's Portfólió view
     # Display only (no limit): a failure here must not stop the limit checks, it is recorded instead.
     for name, extra in (("stress", lambda: _stress(rules, m)), ("bucket_validation", lambda: _bucket_validation(rules, market))):
         try:

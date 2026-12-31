@@ -25,10 +25,11 @@ A Risk nem LLM: nincs skillje és promptja, a lenti lépéseket kód hajtja vég
 4. **Portfólió-drawdown ≥ 15%: risk-off** – nincs új vétel, amíg vissza nem jön (a vétó kényszeríti ki).
 
 ## Kiegészítő mérések (csak megjelenítés, nem limit)
-A napi futás a limitek mellett ezeket is kiszámolja a dashboard Risk fülére; ha valamelyik elbukik, a limitellenőrzés akkor is lefut.
+A napi futás a limitek mellett ezeket is kiszámolja a dashboardnak (Risk és Portfólió fül); ha valamelyik elbukik, a limitellenőrzés akkor is lefut.
 - **Stresszteszt:** hipotetikus S&P 500 −5 / −10 / −20% a pozíciók bétáján át, és múltbeli válságok (2008, 2018 Q4, 2020, 2022, 2025 április; `risk.stress.scenarios`) a mai portfólióra, 20 év heti adatból: minden papír a saját akkori hozamával, ha akkor még nem kereskedtek vele, béta × S&P-hozammal.
 - **Likviditás:** 20 napos átlagos forgalom (a mai, félkész nap nélkül), a pozíció ennek hány százaléka, és hány nap alatt adható el a forgalom 20%-ával.
 - **Volatilitás:** a napi hozamok évesített szórása pozíciónként.
+- **Kovarianciamátrix:** a pozíciók napi hozamainak évesített kovarianciája és a SPY szórása, ugyanarra a 250 napra; ebből számolja a dashboard Portfólió füle az élő súlyokkal a portfólió szórását, a kockázati részesedéseket és a korrelációkat.
 - **A PM bucket-besorolásának ellenőrzése:** minden papír, amit a PM az elmúlt 400 napban vett és besorolt (a lezártak is): bucketenként az átlagos volatilitás és béta; jelzi, ha egy magasabb bucket kevésbé kockázatos egy alacsonyabbnál.
 - **VaR-backtest** (a dashboard számolja a mérésekből): a napi NAV-változás az előző napi VaR-hoz; 95%-on Kupiec-teszt, 99%-on Basel-zóna.
 

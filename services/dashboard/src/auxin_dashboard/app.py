@@ -33,6 +33,7 @@ from auxin_runtime.knowledge import record_decision
 from auxin_schemas.domain import InstrumentRef, ManualIdea, ReviewResult
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord
 from auxin_schemas.metadata import MessageType
+from auxin_schemas.portfolio import portfolio_stats, realized_pnl, return_attribution
 from auxin_schemas.risk import backtest, breach_ages, breach_key
 
 log = logging.getLogger("auxin.dashboard")
@@ -119,28 +120,92 @@ async def health() -> dict:
     return {"status": "ok"}
 
 
+async def _risk_buckets(conids: list[int]) -> dict[int, int]:
+    """The PM's risk bucket per held instrument, from its latest BUY order, like the PM gate reads it."""
+    return {r["conid"]: int(r["bucket"]) for r in await _rows(
+        """SELECT DISTINCT ON (conid) conid, payload->>'risk_bucket' AS bucket FROM decisions
+           WHERE kind = 'order' AND payload->'order'->>'side' = 'BUY' AND payload->>'risk_bucket' IS NOT NULL
+             AND conid = ANY(:conids) ORDER BY conid, created_at DESC""", conids=conids)}
+
+
+async def _entries(conids: list[int]) -> dict[int, dict]:
+    """The decision that brought each held instrument in: the idea behind its latest filled BUY, the PM's proposal and
+    the order's sizing. An instrument bought outside Auxin has none."""
+    ideas = {str(r["idea_id"]): r["conid"] for r in await _rows(
+        """SELECT DISTINCT ON (conid) conid, idea_id FROM decisions
+           WHERE kind = 'fill' AND idea_id IS NOT NULL AND conid = ANY(:conids) ORDER BY conid, created_at DESC""",
+        conids=conids)}
+    out = {conid: {"idea_id": idea_id} for idea_id, conid in ideas.items()}
+    rows = await _rows(
+        """SELECT idea_id, kind, agent, summary, payload FROM decisions
+           WHERE idea_id = ANY(CAST(:ids AS uuid[])) AND kind IN ('idea', 'proposal', 'order', 'fill')
+           ORDER BY created_at""", ids=list(ideas)) if ideas else []
+    for r in rows:
+        entry, p = out[ideas[str(r["idea_id"])]], _json(r["payload"])
+        if r["kind"] == "idea":
+            entry |= {"by": AGENT_ROLES.get(r["agent"], r["agent"]), "thesis": r["summary"]}
+        elif r["kind"] == "proposal":
+            price, target = p.get("market_price"), p.get("target_price")
+            entry |= {"conviction": p.get("conviction"), "target_price": target, "horizon_weeks": p.get("horizon_weeks"),
+                      "upside_pct": round((target / price - 1) * 100, 1) if price and target else None}
+        elif r["kind"] == "order":
+            entry["binding_limit"] = (p.get("sizing") or {}).get("binding_limit")
+        else:
+            entry["bought_at"] = p.get("filled_at")
+    return out
+
+
 @app.get("/api/portfolio")
 async def portfolio() -> dict:
-    """Live account and positions (IBKR MCP), with each position's latest review from the decision log."""
+    """Live account and positions (IBKR MCP), with each position's latest review and the decision behind its purchase
+    (decision log), and the portfolio statistics: beta, volatility and correlation from the Risk function's latest
+    snapshot re-weighted with the live weights, P&L attribution from the live positions and the fills. Display only."""
     try:
         account, positions = await read_tools([("get_account_summary", {}), ("get_positions", {})])
     except Exception as exc:  # noqa: BLE001 - broker down: the page shows the error, the rest still works
         return {"error": f"{type(exc).__name__}: {exc}", "account": None, "positions": []}
     held = [p for p in positions if float(p.get("quantity") or 0) != 0]
+    conids = [int(p["conid"]) for p in held]
+    contracts = {}
+    try:
+        if held:
+            contracts = dict(zip(conids, await read_tools([("get_contract", {"conid": c}) for c in conids]), strict=True))
+    except Exception:  # noqa: BLE001 - only the industry is missing then
+        log.exception("contract details failed")
     reviews = {r["conid"]: r for r in await _rows(
         """SELECT DISTINCT ON (conid) conid, created_at, payload->>'recommendation' AS recommendation, summary
            FROM decisions WHERE kind = 'review' AND conid = ANY(:conids) ORDER BY conid, created_at DESC""",
-        conids=[int(p["conid"]) for p in held])}
-    ideas = {r["conid"]: r["idea_id"] for r in await _rows(
-        """SELECT DISTINCT ON (conid) conid, idea_id FROM decisions
-           WHERE kind = 'fill' AND idea_id IS NOT NULL AND conid = ANY(:conids) ORDER BY conid, created_at DESC""",
-        conids=[int(p["conid"]) for p in held])}
+        conids=conids)}
+    entries, buckets = await _entries(conids), await _risk_buckets(conids)
+    fills = await _rows("SELECT conid, symbol, payload FROM decisions WHERE kind = 'fill' AND conid IS NOT NULL")
+    snapshot = await _rows("SELECT created_at, measures FROM risk_snapshots ORDER BY created_at DESC LIMIT 1")
+    rules = yaml.safe_load((ORG_ROOT / "org/rules/portfolio-rules.yaml").read_text())
+
     nav = float(account.get("net_liquidation") or 0)
-    for p in held:
-        p["idea_id"] = ideas.get(int(p["conid"]))
-        p["weight_pct"] = round(float(p.get("market_value") or 0) / nav * 100, 2) if nav else None
-        p["last_review"] = reviews.get(int(p["conid"]))
-    return {"error": None, "account": account, "positions": held}
+    stats = portfolio_stats({c: float(p.get("market_value") or 0) for c, p in zip(conids, held, strict=True)}, nav,
+                            _json(snapshot[0]["measures"]) if snapshot else None)
+    attribution = return_attribution(
+        {c: float(p.get("unrealized_pnl") or 0) for c, p in zip(conids, held, strict=True)},
+        realized_pnl([f | {"payload": _json(f["payload"])} for f in fills]))
+    risk_of, pnl_of = stats.pop("positions"), attribution.pop("positions")
+    pct = lambda value: round(value / nav * 100, 2) if nav else None  # noqa: E731
+    for c, p in zip(conids, held, strict=True):
+        entry, contract, price = entries.get(c), contracts.get(c, {}), float(p.get("market_price") or 0)
+        cost = float(p["quantity"]) * float(p.get("avg_cost") or 0)
+        p |= {"idea_id": entry and entry["idea_id"], "entry": entry, "last_review": reviews.get(c),
+              "risk_bucket": buckets.get(c), "weight_pct": pct(float(p.get("market_value") or 0)),
+              "etf": contract.get("stock_type") == "ETF", "industry": contract.get("industry"), "stats": risk_of.get(c),
+              "return_pct": round(float(p.get("unrealized_pnl") or 0) / cost * 100, 2) if cost > 0 else None,
+              "contribution": pnl_of[c], "contribution_pct": pct(pnl_of[c]),
+              "upside_left_pct": round((entry["target_price"] / price - 1) * 100, 1)
+              if entry and entry.get("target_price") and price else None}
+    risk = rules.get("risk") or {}
+    return {"error": None, "account": account, "positions": held, "stats": stats, "attribution": attribution,
+            "measured_at": snapshot[0]["created_at"] if snapshot else None,
+            "limits": {"beta": (risk.get("beta") or {}).get("max"), "rho": (risk.get("correlation_cluster") or {}).get("rho"),
+                       "benchmark": (risk.get("benchmark") or {}).get("symbol"),
+                       "window_days": (risk.get("history") or {}).get("window_days"),
+                       "buckets": rules["risk_bucket"]["buckets"]}}
 
 
 @app.get("/api/flows")
@@ -639,10 +704,7 @@ async def policy() -> dict:
         contracts = await read_tools([("get_contract", {"conid": p["conid"]}) for p in held]) if held else []
     except Exception as exc:  # noqa: BLE001 - broker down: the policy itself still shows
         return out | {"error": f"{type(exc).__name__}: {exc}"}
-    buckets = {r["conid"]: r["bucket"] for r in await _rows(
-        """SELECT DISTINCT ON (conid) conid, payload->>'risk_bucket' AS bucket FROM decisions
-           WHERE kind = 'order' AND payload->'order'->>'side' = 'BUY' AND payload->>'risk_bucket' IS NOT NULL
-             AND conid = ANY(:conids) ORDER BY conid, created_at DESC""", conids=[int(p["conid"]) for p in held])}
+    buckets = await _risk_buckets([int(p["conid"]) for p in held])
     nav = float(account.get("net_liquidation") or 0)
     pct = lambda value: round(value / nav * 100, 2) if nav else 0.0  # noqa: E731
     holdings, sectors, by_bucket = [], {}, {}
@@ -650,11 +712,11 @@ async def policy() -> dict:
         value = float(p.get("market_value") or 0)
         etf, bucket = c.get("stock_type") == "ETF", buckets.get(int(p["conid"]))
         holdings.append({"symbol": p.get("symbol"), "weight_pct": pct(value), "asset_class": "etf" if etf else "stock",
-                         "industry": c.get("industry"), "risk_bucket": int(bucket) if bucket else None})
+                         "industry": c.get("industry"), "risk_bucket": bucket})
         if not etf and c.get("industry"):
             sectors[c["industry"]] = sectors.get(c["industry"], 0.0) + value
         if bucket:
-            by_bucket[int(bucket)] = by_bucket.get(int(bucket), 0.0) + value
+            by_bucket[bucket] = by_bucket.get(bucket, 0.0) + value
     cash = min(float(account.get("total_cash_value") or 0), float(account.get("available_funds") or 0))
     out["usage"] = {
         "nav": nav, "currency": account.get("currency"), "cash_pct": pct(cash),

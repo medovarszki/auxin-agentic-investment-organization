@@ -149,6 +149,19 @@ def volatility_pct(returns: list[float]) -> float:
     return math.sqrt(covariance(returns, returns) * 252) * 100 if len(returns) > 1 else 0.0
 
 
+def covariance_matrix(positions: list[Position], benchmark: list[float]) -> dict:
+    """Annualized covariance of the daily returns (252 trading days) and the benchmark's volatility, over the same days.
+    Stored with the daily run, so the dashboard can re-weight the portfolio volatility and the risk shares with the live
+    weights (auxin_schemas.portfolio); no limit uses it."""
+    n = len(positions)
+    annual = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i, n):
+            annual[i][j] = annual[j][i] = round(covariance(positions[i].returns, positions[j].returns) * 252, 8)
+    return {"conids": [p.conid for p in positions], "annual": annual,
+            "benchmark_vol_pct": round(volatility_pct(benchmark), 2)}
+
+
 def position_drawdown_pct(p: Position) -> float:
     """Loss from the average entry price, in % (0 for a position in profit)."""
     return max(0.0, (p.avg_cost - p.market_price) / p.avg_cost * 100) if p.avg_cost > 0 else 0.0

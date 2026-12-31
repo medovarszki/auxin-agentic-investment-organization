@@ -103,6 +103,15 @@ def test_daily_run_within_limits_does_nothing(fake):
     assert out["breaches"] == [] and f.decisions == [] and f.sent == []
 
 
+def test_daily_run_stores_the_covariance_for_the_portfolio_view(fake):
+    f = fake(Fake([held(2, 20_000), held(3, 10_000)]))
+    asyncio.run(risk_mod.daily(msg(MessageType.RISK_TRIGGER, {}), RULES))
+    cov, by_conid = f.snapshots[0].measures["covariance"], {p["conid"]: p for p in f.snapshots[0].measures["positions"]}
+    assert sorted(cov["conids"]) == [2, 3] and cov["annual"][0][1] == cov["annual"][1][0]
+    for i, conid in enumerate(cov["conids"]):
+        assert cov["annual"][i][i] ** 0.5 * 100 == pytest.approx(by_conid[conid]["vol_pct"], abs=0.02)
+
+
 def order(conid: int, quantity: float) -> dict:
     inst = Instrument(conid=conid, symbol=f"S{conid}", exchange="NASDAQ", currency="USD", asset_class="stock")
     return Order(decision_id=uuid.uuid4(), instrument=inst, side="BUY", quantity=quantity).model_dump(mode="json")
