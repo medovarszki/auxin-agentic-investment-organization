@@ -1,4 +1,5 @@
 """What each agent does with an incoming A2A message. Result dict = the task's artifact."""
+import asyncio
 import json
 import logging
 import os
@@ -24,7 +25,8 @@ from auxin_runtime.ibkr import read_tools
 from auxin_runtime.risk import risk
 from auxin_runtime.knowledge import apply_feedback, get_decisions, knowledge_url, record_decision, record_lesson
 from auxin_schemas.rules import (
-    Cooldown, GateReject, active_cooldowns, check_revisit, precheck_idea, size_buy, size_sell,
+    OPEN_ORDER_QUERY, Cooldown, GateReject, active_cooldowns, check_revisit, pending_buys, precheck_idea, size_buy,
+    size_sell,
 )
 from auxin_runtime.runner import run_task, token_usage
 
@@ -51,6 +53,11 @@ async def _cooldowns(rules: dict, conid: int | None = None) -> dict[int, Cooldow
     rows = await get_decisions(kind=[DecisionKind.IDEA_REJECT.value], conid=conid,
                                days=rules["rejections"]["revisit"]["repeat_cooldown_days"], limit=500)
     return active_cooldowns(rows, rules, datetime.now(timezone.utc))
+
+
+async def _pending_buys() -> list[dict]:
+    """The BUY orders not filled yet, from the decision log; none without the knowledge service."""
+    return pending_buys(await get_decisions(**OPEN_ORDER_QUERY)) if knowledge_url() else []
 
 
 def _cooldown_note(cooldowns: dict[int, Cooldown]) -> str:
@@ -250,6 +257,9 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
     require_subscription_auth()
     options = build_options(desc, agent_dir, PMDecision.model_json_schema())
     rules = _rules(agent_dir)
+    # Sizing until the order is in the log, one idea at a time: a manual idea can run next to the scan's ideas, and
+    # both would be sized on the same cash.
+    sizing_lock = asyncio.Lock()
 
     async def handle(msg: Incoming) -> dict:
         if msg.meta.type == MessageType.REVIEW_TRIGGER:
@@ -270,7 +280,8 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
         account, positions = await read_tools([("get_account_summary", {}), ("get_positions", {})])
         try:
             precheck_idea(idea, rules, base_currency=account["currency"],
-                          held_conids={p["conid"] for p in positions if float(p.get("quantity") or 0) != 0})
+                          held_conids={p["conid"] for p in positions if float(p.get("quantity") or 0) != 0},
+                          pending_conids={p["conid"] for p in await _pending_buys()})
         except GateReject as exc:
             await reject_idea(f"pre-check: {exc.reason}", exc.rule, {}, {"account": account, "positions": positions})
 
@@ -301,53 +312,58 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
                 **ref))
             raise Rejected(f"proposal_reject {inst.symbol}{f' ({rule})' if rule else ''}: {reason}")
 
-        snapshot = await _portfolio(inst.conid)
-        buckets = await _risk_buckets([h["conid"] for h in snapshot["holdings"]])
-        for h in snapshot["holdings"]:
-            h["risk_bucket"] = buckets.get(h["conid"])
-        account, quote = snapshot["account"], snapshot["price"]
-        price = None if quote.get("stale") else quote.get("ask") or quote.get("last")
-        if not price:
-            # Closed market: size on the last daily close; Execution needs a live quote to place the order anyway.
-            (history,) = await read_tools([("get_history", {"conid": inst.conid, "duration": "1 W", "bar_size": "1 day"})])
-            price = history["bars"][-1][4] if history.get("bars") else None
-            snapshot["price_source"] = "last_close"
-        if not price:
-            await reject(f"no price for {inst.symbol}: {quote}", "require_market_price", snapshot)
-        try:
-            quantity, sizing = size_buy(
-                proposal.model_copy(update={"instrument": inst.model_copy(update={"asset_class": snapshot["asset_class"]})}),
-                rules, nav=float(account["net_liquidation"]),
-                cash=min(float(account["total_cash_value"]), float(account.get("available_funds") or 0)),
-                base_currency=account["currency"], price=float(price), industry=snapshot["contract"].get("industry"),
-                holdings=snapshot["holdings"], risk_bucket=out.risk_bucket,
-            )
-        except GateReject as exc:
-            await reject(f"PM approved, rule gate rejected: {exc.reason}", exc.rule, snapshot)
+        async with sizing_lock:
+            snapshot = await _portfolio(inst.conid)
+            buckets = await _risk_buckets([h["conid"] for h in snapshot["holdings"]])
+            for h in snapshot["holdings"]:
+                h["risk_bucket"] = buckets.get(h["conid"])
+            snapshot["pending_buys"] = await _pending_buys()
+            account, quote = snapshot["account"], snapshot["price"]
+            price = None if quote.get("stale") else quote.get("ask") or quote.get("last")
+            if not price:
+                # Closed market: size on the last daily close; Execution needs a live quote to place the order anyway.
+                bars = {"conid": inst.conid, "duration": "1 W", "bar_size": "1 day"}
+                (history,) = await read_tools([("get_history", bars)])
+                price = history["bars"][-1][4] if history.get("bars") else None
+                snapshot["price_source"] = "last_close"
+            if not price:
+                await reject(f"no price for {inst.symbol}: {quote}", "require_market_price", snapshot)
+            try:
+                quantity, sizing = size_buy(
+                    proposal.model_copy(update={
+                        "instrument": inst.model_copy(update={"asset_class": snapshot["asset_class"]})}),
+                    rules, nav=float(account["net_liquidation"]),
+                    cash=min(float(account["total_cash_value"]), float(account.get("available_funds") or 0)),
+                    base_currency=account["currency"], price=float(price),
+                    industry=snapshot["contract"].get("industry"),
+                    holdings=snapshot["holdings"], risk_bucket=out.risk_bucket, pending=snapshot["pending_buys"],
+                )
+            except GateReject as exc:
+                await reject(f"PM approved, rule gate rejected: {exc.reason}", exc.rule, snapshot)
 
-        order = Order(decision_id=uuid.uuid4(), instrument=inst, side="BUY", quantity=quantity)
-        # Pre-trade risk check (Risk veto, Mihály 2026-12-01), before the order is recorded: a vetoed order must never
-        # reach the log, or execute_pending would place it. No answer from Risk = no BUY (fail closed).
-        check = task_summary(await send(
-            sender=desc.name, recipient="risk", type=MessageType.PRE_TRADE_CHECK,
-            subject=f"Pre-trade: BUY {quantity} {inst.symbol}",
-            payload={"order": order.model_dump(mode="json"), "price": float(price), "idea_id": str(proposal.idea_id),
-                     "proposal_id": str(proposal.proposal_id)},
-            task_id=msg.task_id, correlation_id=msg.meta.correlation_id, trace_id=msg.meta.trace_id,
-            reference_task_ids=[msg.task_id]))
-        if check["state"] == TaskState.REJECTED.value:  # Risk recorded the risk_reject itself
-            raise Rejected(" ".join(check["status_message"]) or f"risk_reject {inst.symbol}")
-        if check["state"] != TaskState.COMPLETED.value:
-            await reject(f"PM approved, no pre-trade risk approval ({check['state']}: "
-                         f"{' '.join(check['status_message'])[:200]})", "risk_check_failed", snapshot)
-        sizing["risk"] = check["artifacts"][0].get("post_trade") if check["artifacts"] else None
-        await record_decision(DecisionRecord(
-            id=order.order_id, kind=DecisionKind.ORDER, agent=desc.name, decision_id=order.decision_id,
-            summary=f"BUY {quantity} {inst.symbol} (~{sizing['order_value']} {inst.currency}, "
-                    f"risk bucket {out.risk_bucket}): {out.rationale}",
-            payload={"order": order.model_dump(mode="json"), "proposal_id": str(proposal.proposal_id),
-                     "rationale": out.rationale, "risk_bucket": out.risk_bucket, "sizing": sizing, **usage},
-            snapshot=snapshot, **ref))
+            order = Order(decision_id=uuid.uuid4(), instrument=inst, side="BUY", quantity=quantity)
+            # Pre-trade risk check (Risk veto, Mihály 2026-12-01), before the order is recorded: a vetoed order must never
+            # reach the log, or execute_pending would place it. No answer from Risk = no BUY (fail closed).
+            check = task_summary(await send(
+                sender=desc.name, recipient="risk", type=MessageType.PRE_TRADE_CHECK,
+                subject=f"Pre-trade: BUY {quantity} {inst.symbol}",
+                payload={"order": order.model_dump(mode="json"), "price": float(price), "idea_id": str(proposal.idea_id),
+                         "proposal_id": str(proposal.proposal_id)},
+                task_id=msg.task_id, correlation_id=msg.meta.correlation_id, trace_id=msg.meta.trace_id,
+                reference_task_ids=[msg.task_id]))
+            if check["state"] == TaskState.REJECTED.value:  # Risk recorded the risk_reject itself
+                raise Rejected(" ".join(check["status_message"]) or f"risk_reject {inst.symbol}")
+            if check["state"] != TaskState.COMPLETED.value:
+                await reject(f"PM approved, no pre-trade risk approval ({check['state']}: "
+                             f"{' '.join(check['status_message'])[:200]})", "risk_check_failed", snapshot)
+            sizing["risk"] = check["artifacts"][0].get("post_trade") if check["artifacts"] else None
+            await record_decision(DecisionRecord(
+                id=order.order_id, kind=DecisionKind.ORDER, agent=desc.name, decision_id=order.decision_id,
+                summary=f"BUY {quantity} {inst.symbol} (~{sizing['order_value']} {inst.currency}, "
+                        f"risk bucket {out.risk_bucket}): {out.rationale}",
+                payload={"order": order.model_dump(mode="json"), "proposal_id": str(proposal.proposal_id),
+                         "rationale": out.rationale, "risk_bucket": out.risk_bucket, "sizing": sizing, **usage},
+                snapshot=snapshot, **ref))
         task = await send(
             sender=desc.name, recipient="execution", type=MessageType.ORDER,
             subject=f"Order: BUY {quantity} {inst.symbol}", payload=order.model_dump(mode="json"),
@@ -374,9 +390,10 @@ async def _risk_buckets(conids: list[int]) -> dict[int, int]:
 
 
 async def _holdings() -> tuple[dict, list[Holding]]:
-    """Account summary and the open positions as review inputs (instrument details from IBKR contracts)."""
+    """Account summary and the open positions as review inputs (instrument details from IBKR contracts). Whole shares
+    only: a fraction is left out, so a position under one share is not reviewed or sold."""
     account, positions = await read_tools([("get_account_summary", {}), ("get_positions", {})])
-    held = [p for p in positions if float(p.get("quantity") or 0) > 0]
+    held = [p for p in positions if float(p.get("quantity") or 0) >= 1]
     contracts = await read_tools([("get_contract", {"conid": p["conid"]}) for p in held]) if held else []
     nav = float(account["net_liquidation"])
     holdings = []
@@ -387,7 +404,7 @@ async def _holdings() -> tuple[dict, list[Holding]]:
             asset_class="etf" if c.get("stock_type") == "ETF" else "stock", industry=c.get("industry"))
         value = float(p.get("market_value") or 0)
         holdings.append(Holding(
-            instrument=instrument, quantity=float(p["quantity"]), avg_cost=float(p.get("avg_cost") or 0),
+            instrument=instrument, quantity=int(float(p["quantity"])), avg_cost=float(p.get("avg_cost") or 0),
             market_price=float(p["market_price"]), market_value=value, weight_pct=round(value / nav * 100, 2),
             unrealized_pnl=p.get("unrealized_pnl")))
     return account, holdings
@@ -444,7 +461,7 @@ async def manual_review(desc: AgentDescriptor, msg: Incoming) -> dict:
     account, holdings = await _holdings()
     holding = next((h for h in holdings if h.instrument.conid == review.conid), None)
     if holding is None:
-        raise Rejected(f"no open position with conid {review.conid}")
+        raise Rejected(f"no open position of at least one whole share with conid {review.conid}")
     send_ctx = {"task_id": msg.task_id, "correlation_id": msg.meta.correlation_id, "trace_id": msg.meta.trace_id,
                 "reference_task_ids": [msg.task_id]}
     return {"symbol": holding.instrument.symbol, "weight_pct": holding.weight_pct,

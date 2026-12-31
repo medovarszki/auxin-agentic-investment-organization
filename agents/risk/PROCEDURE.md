@@ -34,7 +34,7 @@ A napi futás a limitek mellett ezeket is kiszámolja a dashboardnak (Risk és P
 - **VaR-backtest** (a dashboard számolja a mérésekből): a napi NAV-változás az előző napi VaR-hoz; 95%-on Kupiec-teszt, 99%-on Basel-zóna.
 
 ## Pre-trade vétó (minden BUY)
-A Risk a teljesülés utáni állapotot méri (az új pozíció a megbízás értékén, cashből fizetve). Ha a VaR, az ES, a béta vagy egy korrelációs klaszter a soft limit fölé kerülne, vagy risk-off van, `risk_reject` kerül a döntési naplóba indoklással, és a megbízás nem jön létre. A vétó nem indít cooldownt (a tézissel nincs baj, csak most nem fér bele). Eladást nem vétóz: long-only portfólióban az eladás mindig kockázatcsökkentő. Ha a Risk nem válaszol, a PM nem vesz (fail closed).
+A Risk a teljesülés utáni állapotot méri (az új pozíció a megbízás értékén, cashből fizetve), a többi, még függő vételt is teljesültnek véve. Ha a VaR, az ES, a béta vagy egy korrelációs klaszter a soft limit fölé kerülne, vagy risk-off van, `risk_reject` kerül a döntési naplóba indoklással, és a megbízás nem jön létre. A vétó nem indít cooldownt (a tézissel nincs baj, csak most nem fér bele). Eladást nem vétóz: long-only portfólióban az eladás mindig kockázatcsökkentő. Ha a Risk nem válaszol, a PM nem vesz (fail closed).
 
 ## Amit nem csinál
 - Nem ad le megbízást, nem méretez eladást (azt a PM kódja végzi), és nem dönt vételről.

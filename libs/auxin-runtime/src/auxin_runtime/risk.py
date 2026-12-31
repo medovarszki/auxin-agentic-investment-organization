@@ -5,13 +5,15 @@ read-only IBKR MCP server -> measures (auxin_schemas.risk) -> risk_snapshots -> 
 decision log (the PM hands today's position-level alerts to Research in the review_request) -> for each hard breach a
 forced REDUCE / CLOSE: a `review` by Risk in the decision log, then a review_result to the PM, which sizes the SELL
 without an LLM (the same path as a manual review). A position with a SELL still pending is left alone.
-pre_trade_check (from the PM, before a BUY order is recorded): the post-trade picture; a broken limit or risk-off ->
+pre_trade_check (from the PM, before a BUY order is recorded): the post-trade picture, with
+the other BUYs still pending counted as filled; a broken limit or risk-off ->
 risk_reject in the decision log and the task ends REJECTED (veto). No IBKR write access, no order of its own.
 """
 import json
 import logging
 import os
 import uuid
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from auxin_a2a.server import Handler, Incoming, Rejected
 from auxin_schemas.domain import Order, ReviewResult
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord, RiskSnapshot
 from auxin_schemas.metadata import MessageType
+from auxin_schemas.rules import OPEN_ORDER_QUERY, open_orders
 from auxin_schemas.risk import (
     Position, align, average_volume, beta, breaches, bucket_stats, covariance_matrix, daily_returns, historical_scenarios,
     market_shocks, measure, pre_trade_violations, reduction_plan, risk_off, volatility_pct,
@@ -46,15 +49,15 @@ async def _history(conids: list[int], duration: str, bar_size: str) -> dict[int,
     return {c: h.get("bars", []) for c, h in zip(conids, found, strict=True)}
 
 
-async def _measure(rules: dict, buy: tuple[Order, float] | None = None) -> tuple[float, list[Position], dict, dict]:
-    """(NAV, positions, measures, market data) of the book as it is, or after the given BUY (order, price) fills: the
-    new position at order value, paid from cash, so the NAV is unchanged. Market data: the benchmark's and each
+async def _measure(rules: dict, buys: Sequence[tuple[Order, float]] = ()) -> tuple[float, list[Position], dict, dict]:
+    """(NAV, positions, measures, market data) of the book as it is, or after the given BUYs (order, price) fill: the
+    new positions at order value, paid from cash, so the NAV is unchanged. Market data: the benchmark's and each
     instrument's daily returns, for the extras of the daily run."""
     cfg = rules["risk"]
     bench_conid, window = cfg["benchmark"]["conid"], cfg["history"]["window_days"]
     account, raw = await read_tools([("get_account_summary", {}), ("get_positions", {})])
     held = [p for p in raw if float(p.get("quantity") or 0) > 0]
-    conids = [int(p["conid"]) for p in held] + ([buy[0].instrument.conid] if buy else [])
+    conids = [int(p["conid"]) for p in held] + [order.instrument.conid for order, _ in buys]
     (contract,) = await read_tools([("get_contract", {"conid": bench_conid})])
     if contract.get("symbol") != cfg["benchmark"]["symbol"]:
         raise RuntimeError(f"benchmark conid {bench_conid} is {contract.get('symbol')}, "
@@ -74,10 +77,9 @@ async def _measure(rules: dict, buy: tuple[Order, float] | None = None) -> tuple
     book = [position(int(p["conid"]), p.get("symbol") or str(p["conid"]), float(p["quantity"]),
                      float(p.get("market_value") or 0), float(p.get("market_price") or 0), float(p.get("avg_cost") or 0))
             for p in held]
-    if buy:
-        order, price = buy
+    for order, price in buys:
         same = next((p for p in book if p.conid == order.instrument.conid), None)
-        if same:  # an add-on (the PM gate does not allow one today): the same instrument, one position
+        if same:  # an add-on (a partly filled order; the PM gate allows no other): the same instrument, one position
             book = [replace(p, quantity=p.quantity + order.quantity,
                             market_value=p.market_value + order.quantity * price) if p is same else p for p in book]
         else:
@@ -124,11 +126,13 @@ async def _bucket_validation(rules: dict, market: dict) -> dict:
 
 async def _pending_sells() -> set[int]:
     """Instruments with a SELL order in the log (last 7 days) that has no fill or reject yet."""
-    kinds = [DecisionKind.ORDER, DecisionKind.ORDER_SUBMITTED, DecisionKind.FILL, DecisionKind.ORDER_REJECT]
-    rows = await get_decisions(kind=[k.value for k in kinds], days=7, limit=500)
-    final = {r.get("decision_id") for r in rows if r["kind"] in (DecisionKind.FILL.value, DecisionKind.ORDER_REJECT.value)}
-    return {int(r["conid"]) for r in rows if r["kind"] == DecisionKind.ORDER.value and r.get("conid")
-            and r["payload"].get("order", {}).get("side") == "SELL" and r.get("decision_id") not in final}
+    return {int(r["conid"]) for r in open_orders(await get_decisions(**OPEN_ORDER_QUERY), "SELL") if r.get("conid")}
+
+
+async def _pending_buys() -> list[tuple[Order, float]]:
+    """The BUY orders not filled yet, with the price they were sized at."""
+    return [(Order.model_validate(r["payload"]["order"]), float(r["payload"]["sizing"]["price"]))
+            for r in open_orders(await get_decisions(**OPEN_ORDER_QUERY), "BUY")]
 
 
 async def daily(msg: Incoming, rules: dict) -> dict:
@@ -193,10 +197,13 @@ async def pre_trade(msg: Incoming, rules: dict) -> dict:
     order, price = Order.model_validate(msg.payload["order"]), float(msg.payload["price"])
     if order.side != "BUY":
         raise Rejected("pre_trade_check takes BUY orders only (a SELL only lowers the risk)")
-    _, _, m, _ = await _measure(rules, (order, price))
+    # On top of the BUYs still pending: each would pass alone, together they could break a limit.
+    pending = [(o, p) for o, p in await _pending_buys() if o.decision_id != order.decision_id]
+    _, _, m, _ = await _measure(rules, [*pending, (order, price)])
     violations = pre_trade_violations(m, rules)
     result = {"post_trade": {k: m[k] for k in ("var_pct", "es_pct", "beta", "drawdown_pct", "clusters")},
-              "violations": [v.as_dict() for v in violations]}
+              "violations": [v.as_dict() for v in violations],
+              "pending_buys": [o.instrument.symbol for o, _ in pending]}
     if violations:
         inst = order.instrument
         reason = "; ".join(v.summary for v in violations)

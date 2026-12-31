@@ -13,7 +13,7 @@ Eltérések a tervtől (a legegyszerűbb megoldás):
 - **Hozzájárulás:** component ES (a tail-napok átlagos P&L-je pozíciónként), ez rangsorolja a kényszerített csökkentést VaR- és ES-sértésnél is.
 - **Csökkentési cél:** a *soft* limit 90%-a (a kemény limit csak kivált).
 - **Eseménykockázat (earnings) R3-ba került:** az IBKR MCP-ben nincs earnings-naptár, az egress csak a Claude API felé nyitott; LLM-mel, webkereséssel oldható meg.
-- **Vétó:** a teljesülés utáni állapotra a soft limitek (VaR, ES, béta, klaszter) és a risk-off; akkor is vétóz, ha a limit már a vétel előtt sérült. A PM a vétót a megbízás naplózása *előtt* kéri (a naplózott megbízást az `execute_pending` leadná). Nincs válasz → nincs vétel (`proposal_reject`, `risk_check_failed`).
+- **Vétó:** a teljesülés utáni állapotra (a többi függő vétellel együtt, 2026-12-31) a soft limitek (VaR, ES, béta, klaszter) és a risk-off; akkor is vétóz, ha a limit már a vétel előtt sérült. A PM a vétót a megbízás naplózása *előtt* kéri (a naplózott megbízást az `execute_pending` leadná). Nincs válasz → nincs vétel (`proposal_reject`, `risk_check_failed`).
 - **Dashboard-kiegészítések (2026-12-01):** idősor, stresszteszt (hipotetikus és történelmi), likviditás, VaR-backtest, bucket-validáció, vétó- és sértésstatisztika, adatminőség (a 3. fejezet 4., 7., 8., 10. és 11. pontjából a megjelenítés). A történelmi stressz 20 év heti adatból fut; a backtest a `risk_snapshots` napi NAV-jából, 60 nap után értelmes.
 - **Benchmark-azonosító:** `risk.benchmark.conid: 756733`; a Risk minden futáskor ellenőrzi, hogy a conid valóban SPY, különben hibával áll le.
 

@@ -75,6 +75,13 @@ def test_order_is_market_and_uses_decision_id_as_client_order_id():
         Order(decision_id=decision, instrument=ASML, side="SHORT", quantity=10)
 
 
+@pytest.mark.parametrize("quantity", [0.5, 10.5])
+def test_an_order_is_for_whole_shares_only(quantity):
+    with pytest.raises(ValidationError):
+        Order(decision_id=uuid4(), instrument=ASML, side="SELL", quantity=quantity)
+    assert Order(decision_id=uuid4(), instrument=ASML, side="SELL", quantity=10.0).quantity == 10
+
+
 def test_reduce_requires_target_weight():
     with pytest.raises(ValidationError, match="REDUCE requires"):
         ReviewResult(conid=1, recommendation="REDUCE", rationale="weaker outlook")

@@ -105,5 +105,11 @@ approvals:
 
 orders:
   default_type: MKT
+  # Törtrészvény tiltva (Mihály, 2026-12-31): az Order séma csak egész darabszámot fogad el (auxin_schemas.domain).
+  # Ha a számlán mégis lenne tört (pl. split után), a review és az eladás csak az egész darabokat kezeli.
+  whole_shares_only: true
+  # Függő vétel (Mihály, 2026-12-31): a még nem teljesült BUY a megbízás értékén foglalja a cash-t, a szektor-, a
+  # bucket- és a kockázati limitet (PM-kapu és Risk-vétó); ugyanarra a papírra nem jöhet második vétel.
+  pending_buys_reserve_limits: true
   task_timeout_minutes: 10    # minden taszkra, a WORKING állapottól; utána FAILED
   automatic_retry: false

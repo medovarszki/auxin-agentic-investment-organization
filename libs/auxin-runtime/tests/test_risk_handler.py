@@ -30,6 +30,7 @@ class Fake:
     def __init__(self, positions: list[dict], nav: float = 100_000, peak: float | None = None):
         self.positions, self.nav, self.peak = positions, nav, peak
         self.decisions, self.snapshots, self.sent = [], [], []
+        self.log = []  # decision-log rows, newest first
         self.history = {SPY: (1.0, 0), 1: (3.0, 0), 2: (0.3, 5), 3: (0.3, 2), 9: (3.0, 0)}
 
     async def read_tools(self, calls):
@@ -55,7 +56,7 @@ class Fake:
         self.decisions.append(record)
 
     async def get_decisions(self, **_):
-        return []
+        return self.log
 
     async def send(self, **kw):
         self.sent.append(kw)
@@ -128,6 +129,21 @@ def test_pre_trade_vetoes_a_buy_that_breaks_the_var_limit(fake):
     with pytest.raises(Rejected, match="risk_reject"):
         asyncio.run(risk_mod.pre_trade(msg(MessageType.PRE_TRADE_CHECK, {"order": order(9, 600), "price": 100}), RULES))
     assert [d.kind for d in f.decisions] == [DecisionKind.RISK_REJECT]
+
+
+def test_pre_trade_counts_the_buys_still_pending(fake):
+    """Two BUYs that pass one by one but break the VaR limit together."""
+    check = msg(MessageType.PRE_TRADE_CHECK, {"order": order(9, 150), "price": 100})
+    f = fake(Fake([held(2, 30_000)]))
+    assert asyncio.run(risk_mod.pre_trade(check, RULES))["approved"]
+    pending = order(1, 150)
+    f.log = [{"kind": "order", "decision_id": pending["decision_id"], "conid": 1,
+              "payload": {"order": pending, "sizing": {"price": 100.0}}}]
+    with pytest.raises(Rejected, match="risk_reject"):
+        asyncio.run(risk_mod.pre_trade(check, RULES))
+    assert f.decisions[0].payload["pending_buys"] == ["S1"]
+    f.log.insert(0, {"kind": "order_reject", "decision_id": pending["decision_id"], "conid": 1, "payload": {}})
+    assert asyncio.run(risk_mod.pre_trade(check, RULES))["approved"]
 
 
 def test_pre_trade_vetoes_in_risk_off(fake):

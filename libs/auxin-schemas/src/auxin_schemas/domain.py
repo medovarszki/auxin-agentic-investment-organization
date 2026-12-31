@@ -180,7 +180,7 @@ class Order(_Model):
     decision_id: UUID  # idempotency key -> ibkrfacade client_order_id
     instrument: Instrument
     side: Literal["BUY", "SELL"]
-    quantity: float = Field(gt=0)
+    quantity: int = Field(gt=0)  # whole shares only (portfolio-rules.yaml orders.whole_shares_only)
     order_type: Literal["MKT"] = "MKT"
     created_at: datetime = Field(default_factory=_now)
 
@@ -216,7 +216,7 @@ class Holding(_Model):
     """An open position as the daily review sees it (values in the base currency)."""
 
     instrument: Instrument
-    quantity: float = Field(gt=0)
+    quantity: int = Field(gt=0)  # the whole shares; a fraction (eg. from a split) is not managed
     avg_cost: float = Field(ge=0)
     market_price: float = Field(gt=0)
     market_value: float

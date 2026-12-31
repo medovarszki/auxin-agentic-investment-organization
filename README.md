@@ -68,7 +68,8 @@ Például: egy pozíció veszteséggel zárul, mert kiesett a cég legnagyobb ü
 - Méret a meggyőződés (conviction) szerint: 1–5 → 2 / 4 / 6 / 8 / 10% NAV (`position.conviction_weight_pct` a szabályfájlban); új pozíció ≤ 10% NAV; meglévő pozíció nem növelhető (MVP-korlát).
 - Szektor (iparág) ≤ 25% NAV (IBKR `industry`, csak részvények; az ETF-ekre szektorlimit nincs).
 - Kockázati bucket ≤ 25% NAV bucketenként (részvény és ETF): 1 stabil, 2 mérsékelt, 3 növekedési, 4 spekulatív; a besorolás a PM ítélete, a vételi orderrel a naplóba kerül; a szabály előtt vett pozíció nem számít bele. A kézi scan egy bucketre fókuszálhat (`scan_trigger` payload `risk_bucket`, `make scan bucket=N`, dashboard-választó): a Research ilyenkor csak az abba illő jelöltet javasol, ugyanazzal a definícióval, mint a PM (`risk-bucket` skill `## Buckets` része, a Research image-be másolva); a piaci összkép nem szűkül, és a végleges besorolást továbbra is a PM adja.
-- Megbízás: csak szabad cash, nincs tőkeáttétel; market order, DAY; csak paper (`DU…`) számla. Megbízás előtt nincs emberi jóváhagyás (tech demo, paper számla); élő számlánál újra kötelező.
+- Megbízás: csak szabad cash, nincs tőkeáttétel; csak egész darab (törtrészvény tiltva); market order, DAY; csak paper (`DU…`) számla. Megbízás előtt nincs emberi jóváhagyás (tech demo, paper számla); élő számlánál újra kötelező.
+- Függő vétel (Mihály, 2026-12-31): a még nem teljesült BUY a megbízás értékén foglalja a cash-t és a limiteket, a PM méretezésében és a Risk vétójában is; ugyanarra a papírra nem jöhet második vétel, amíg az első függ.
 - Review: minden nyitott pozíció minden nap; CLOSE = a teljes pozíció, REDUCE = lefelé kerekítve (jelenlegi súly − cél-súly) × NAV / ár, legalább 1 db. Stop-loss nincs: a Research nem ad el pusztán árfolyamesés miatt; a kemény veszteségkorlát a Risk-é (lent).
 - Kockázati limitek (`risk`, Mihály, 2026-12-01; [`docs/RISK.md`](docs/RISK.md)), % NAV, historical simulation, 250 nap, a cash kockázatmentes:
 
@@ -328,7 +329,7 @@ sequenceDiagram
                 PM-->>KB: idea_reject (reject_basis, reconsider_if)
             else BUY saját javaslattal + kockázati bucket
                 PM-->>KB: proposal
-                PM->>PM: szabálykapu és méretezés (conviction → % NAV)
+                PM->>PM: szabálykapu és méretezés (conviction → % NAV, a függő vételek levonva)
                 alt szabálysértés
                     PM-->>KB: proposal_reject
                 else rendben
