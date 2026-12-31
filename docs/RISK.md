@@ -1,6 +1,6 @@
 # Risk pozíció – terv
 
-Állapot: döntések Mihálytól 2026-12-01 (vétójog, kényszerített REDUCE, limitértékek, SPY benchmark). **R1 és R2 implementálva** (2026-12-01), R3 (LLM-réteg) még nincs. A naprakész leírás a `README.md` „Szervezeti modell” fejezete és az [`agents/risk/PROCEDURE.md`](../agents/risk/PROCEDURE.md); ez a dokumentum a terv, az eltéréseket a „Megvalósítás” fejezet sorolja fel.
+Állapot: döntések 2026-12-01 (vétójog, kényszerített REDUCE, limitértékek, SPY benchmark). **R1 és R2 implementálva** (2026-12-01), R3 (LLM-réteg) még nincs. A naprakész leírás a `README.md` „Szervezeti modell” fejezete és az [`agents/risk/PROCEDURE.md`](../agents/risk/PROCEDURE.md); ez a dokumentum a terv, az eltéréseket a „Megvalósítás” fejezet sorolja fel.
 
 ## Megvalósítás (R1 + R2)
 
@@ -65,7 +65,7 @@ Parametrikus és Monte Carlo VaR egyelőre nem kell.
 | 11 | Likviditás: pozíció / ADV, likvidálási napok | ennél a méretnél kicsi, a spekulatív bucketnél figyelendő | később |
 | 12 | Operatív és AI-kockázat: order_reject-ek, elavult ár, FAILED taszkok | inkább operations / compliance | később |
 
-## 4. Döntési jogok (Mihály, 2026-12-01)
+## 4. Döntési jogok (2026-12-01)
 
 - **Vétójog (R2):** a Risk megállíthatja a **BUY** megbízást, ha a teljesülés utáni állapot sértene egy risk-limitet, vagy ha risk-off állapot van. SELL-t nem vétózhat: long-only portfólióban az eladás mindig kockázatcsökkentő.
 - **Kényszerített REDUCE / CLOSE (R1):** kemény limitsértésnél a Risk maga dönt a csökkentésről. Ez felülírja a Research HOLD javaslatát. Az ember (kézi döntés) felette áll.
@@ -112,7 +112,7 @@ PM szabálykapu → order ─pre_trade_check─► Risk (incremental VaR/ES, bé
 
 ## 6. Szabályok (`risk:` szekció a `portfolio-rules.yaml`-ban)
 
-A soft értékeket Mihály jóváhagyta (2026-12-01). A hard értékek a kényszerített REDUCE küszöbei; ezek a terv javaslatai, implementáció előtt jóváhagyandók.
+A soft értékek jóváhagyva (2026-12-01). A hard értékek a kényszerített REDUCE küszöbei; ezek a terv javaslatai, implementáció előtt jóváhagyandók.
 
 ```yaml
 risk:

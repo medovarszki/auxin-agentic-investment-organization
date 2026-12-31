@@ -1,4 +1,4 @@
-# Jaeger v2 (2.20.0) with Badger storage on the jaeger-data volume, so traces survive a restart (Mihály, 2026-11-30).
+# Jaeger v2 (2.20.0) with Badger storage on the jaeger-data volume, so traces survive a restart (2026-11-30).
 # Based on the upstream cmd/jaeger/config-badger.yaml (v2.20.0): no archive store, no health check, 30-day TTL.
 # Badger writes under /tmp, the image's own volume path (mode 1777): the non-root user (10001) can write it.
 service:

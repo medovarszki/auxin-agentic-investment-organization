@@ -31,7 +31,7 @@ x-otel-env: &otel-env
 # LLM agents: subscription token, Claude API through the proxy, MCP servers and the knowledge REST.
 x-llm-env: &llm-env
   <<: [*db-env, *otel-env]
-  # Subscription quota only (Mihály); ANTHROPIC_API_KEY is never passed to a container.
+  # Subscription quota only; ANTHROPIC_API_KEY is never passed to a container.
   CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set in .env (claude setup-token)}
   # Only the Claude API goes through the proxy; A2A, MCP and Postgres stay on the internal network.
   HTTPS_PROXY: http://egress-proxy:3128
@@ -140,7 +140,7 @@ services:
       mcp-ibkr: {condition: service_started}
       knowledge: {condition: service_healthy}
 
-  # Read-only IBKR tools over ibkrfacade (no token for now, Mihály); the LLM agents never reach ibkrfacade directly.
+  # Read-only IBKR tools over ibkrfacade (no token for now); the LLM agents never reach ibkrfacade directly.
   mcp-ibkr:
     <<: *agent-hardening
     build:
@@ -154,7 +154,7 @@ services:
     mem_limit: 256m
 
   # Knowledge base (decisions, company_notes, lessons): REST for the deterministic writers, MCP (/mcp) with
-  # read-only tools for the agents. Applies its Alembic migrations on start. No auth for now (Mihály).
+  # read-only tools for the agents. Applies its Alembic migrations on start. No auth for now.
   knowledge:
     <<: *agent-hardening
     build:

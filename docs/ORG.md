@@ -12,9 +12,9 @@
 | operations | később | elszámolás, egyeztetés a brokerrel |
 | reporting | később | teljesítményjelentések |
 
-Befektetési univerzum: **globális részvények és ETF-ek**, long only (nincs short). Horizont: néhány héttől kb. egy évig. A portfólió egyetlen IBKR számla (alapértelmezés: paper), amelyet az [ibkrfacade](https://github.com/medovarszki/ibkrfacade) ér el.
+Befektetési univerzum: **globális részvények és ETF-ek**, long only (nincs short). Horizont: néhány héttől kb. egy évig. A portfólió egyetlen IBKR számla (alapértelmezés: paper), amelyet az `ibkrfacade` ér el.
 
-Modellek: Research **Sonnet 5.5** (`claude-sonnet-5-5`, Mihály, 2026-10-30), Portfolio Manager **Opus 5.5** (`claude-opus-5-5`); az Execution determinisztikus, LLM nélkül.
+Modellek: Research **Sonnet 5.5** (`claude-sonnet-5-5`, 2026-10-30), Portfolio Manager **Opus 5.5** (`claude-opus-5-5`); az Execution determinisztikus, LLM nélkül.
 
 ## Szerepek
 
@@ -68,7 +68,7 @@ scheduler ─► Market & Sentiment ─idea─► Research ─proposal─► Por
 Napi (munkanapi) scheduler trigger (vagy jelentős hír) → PM: minden nyitott pozícióra `review_request` → Research: `review_result` (hold / reduce / close, indoklással) → PM dönt → reduce / close esetén `order_draft` → Research verify → Execution. Short nincs: az eladás csak csökkentés vagy zárás.
 
 ### 3. Feedback loop
-A `decision-evaluator` service (determinisztikus, nem LLM) időzítetten kiértékeli a döntéseket: realizált és nem realizált P&L, hozam benchmarkhoz képest, elérte-e a célárat a horizonton belül, kockázattal korrigált hozam. Az eredményt `decision_outcome` üzenetben küldi a döntést hozó agentnek (Research), aki tanulságot ír a tudásbázisba (`lesson`). A tanulság automatikusan bővítheti a memóriát; skill-, szabály- vagy promptmódosítást csak **javasolhat**, azt Mihály hagyja jóvá.
+A `decision-evaluator` service (determinisztikus, nem LLM) időzítetten kiértékeli a döntéseket: realizált és nem realizált P&L, hozam benchmarkhoz képest, elérte-e a célárat a horizonton belül, kockázattal korrigált hozam. Az eredményt `decision_outcome` üzenetben küldi a döntést hozó agentnek (Research), aki tanulságot ír a tudásbázisba (`lesson`). A tanulság automatikusan bővítheti a memóriát; skill-, szabály- vagy promptmódosítást csak **javasolhat**, azt a CEO hagyja jóvá.
 
 ## Ellenőrzési szabály
 
@@ -81,7 +81,7 @@ A `decision-evaluator` service (determinisztikus, nem LLM) időzítetten kiért�
 
 - Minden visszadobás indoklással történik, és a döntési naplóba kerül.
 - **Legfeljebb 2 visszadobási kör** ugyanarra a tételre; utána a tétel `failed`, és nem kerül újra sorra, amíg új információ nem jön.
-- **Nincs emberi jóváhagyás** (tech demo, csak paper számla; Mihály jóváhagyott eltérése). Védelem: az Execution csak `DU`-val kezdődő (paper) számlán ad le megbízást, az ibkrfacade `IBKR_ALLOW_LIVE=false`. Élő számlánál az emberi jóváhagyás újra kötelező. Részletek: [TASK_MODEL.md](TASK_MODEL.md).
+- **Nincs emberi jóváhagyás** (tech demo, csak paper számla; jóváhagyott eltérés). Védelem: az Execution csak `DU`-val kezdődő (paper) számlán ad le megbízást, az ibkrfacade `IBKR_ALLOW_LIVE=false`. Élő számlánál az emberi jóváhagyás újra kötelező. Részletek: [TASK_MODEL.md](TASK_MODEL.md).
 
 ## Jogosultságok összefoglalója
 

@@ -109,7 +109,7 @@ class Candidate(_Model):
 
 class MarketScanResult(_Model):
     """Output of one Market & Sentiment scan (the Research agent's scan function). A quota instead of "zero is fine"
-    (Mihály, 2026-12-10): at least 8 candidates from several lenses, 2-3 ideas; the PM does the filtering. With no
+    (2026-12-10): at least 8 candidates from several lenses, 2-3 ideas; the PM does the filtering. With no
     data (broker down) the output cannot be filled and the task fails, which is visible."""
 
     market_view: MarketView

@@ -1,4 +1,4 @@
-# Független kockázatkezelés (Mihály, 2026-12-01; terv: docs/RISK.md). Determinisztikus service, nem LLM (R1, R2);
+# Független kockázatkezelés (2026-12-01; terv: docs/RISK.md). Determinisztikus service, nem LLM (R1, R2);
 # az LLM-réteg (stressz-forgatókönyvek, kommentár) később (R3). A CEO-nak (human) jelent, nem a PM-nek.
 # IBKR csak olvasás (mcp-ibkr), megbízást nem ad le: a kényszerített csökkentést review_result-ként a PM-nek küldi,
 # amely LLM nélkül méretezi a SELL-t (ugyanaz az út, mint a dashboard kézi döntése).

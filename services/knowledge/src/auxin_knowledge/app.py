@@ -3,7 +3,7 @@
 - REST (FastAPI) for the deterministic writers and checks: the agent runtime, Execution, the evaluator.
 - MCP (streamable HTTP, /mcp) with read-only tools for the LLM agents; they never write.
 - On start it applies the Alembic migrations (upgrade head).
-No auth for now (Mihály): reachable only on the internal agents network.
+No auth for now: reachable only on the internal agents network.
 """
 import json
 import logging

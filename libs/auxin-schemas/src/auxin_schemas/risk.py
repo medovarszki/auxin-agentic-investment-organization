@@ -285,7 +285,7 @@ MAX_STEPS = 2000
 
 
 def reduction_plan(positions: list[Position], *, nav: float, rules: dict, found: list[Breach]) -> list[Reduction]:
-    """The forced reductions for the hard breaches (Mihály, 2026-12-01: Risk may reduce on its own).
+    """The forced reductions for the hard breaches (2026-12-01: Risk may reduce on its own).
 
     position_drawdown hard -> CLOSE. var / es / correlation_cluster hard -> greedy: cut the position with the largest
     tail contribution (the cluster's largest member for a cluster) by 1% NAV at a time and measure again, until the
@@ -340,7 +340,7 @@ def reduction_plan(positions: list[Position], *, nav: float, rules: dict, found:
 
 
 def pre_trade_violations(m: dict, rules: dict) -> list[Breach]:
-    """The post-trade picture's breaches that veto a BUY (Mihály, 2026-12-01): any soft or hard limit on var, es,
+    """The post-trade picture's breaches that veto a BUY (2026-12-01): any soft or hard limit on var, es,
     beta, a correlation cluster, or risk-off. The drawdown of an existing position does not block a new one."""
     found = breaches(m, rules)
     return [b for b in found if b.metric in ("var", "es", "beta", "correlation_cluster")] + \

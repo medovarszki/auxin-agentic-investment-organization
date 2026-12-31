@@ -6,7 +6,7 @@ units:
     name: Core befektetési egység
     status: active
     positions:
-      - id: research  # Market & Sentiment és Research egy agentben (Mihály, 2026-10-26)
+      - id: research  # Market & Sentiment és Research egy agentben (2026-10-26)
         agent: agents/research
         reports_to: portfolio-manager  # nem verifikál: a megbízást az Execution ellenőrzi determinisztikusan
       - id: portfolio-manager
@@ -19,7 +19,7 @@ units:
     name: Risk
     status: active
     positions:
-      - id: risk  # független kockázatkezelés, determinisztikus (Mihály, 2026-12-01; docs/RISK.md)
+      - id: risk  # független kockázatkezelés, determinisztikus (2026-12-01; docs/RISK.md)
         agent: agents/risk
         reports_to: human  # nem a PM-nek: a PM nem írhatja felül
   - {id: compliance, name: Compliance, status: planned, positions: []}

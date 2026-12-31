@@ -2,7 +2,7 @@
 
 A thin translation layer: no business logic (that lives in ibkrfacade), no order tools (orders go through
 the deterministic Execution service). Responses are trimmed to what an agent needs, to save tokens.
-No auth for now (Mihály): ibkrfacade is reachable only on the internal ibkr-backend network.
+No auth for now: ibkrfacade is reachable only on the internal ibkr-backend network.
 """
 import os
 from typing import Any

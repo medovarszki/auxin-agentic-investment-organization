@@ -1,4 +1,4 @@
-# Determinisztikus service, nem LLM (Mihály, 2026-10-15): verify, kereskedési idő, POST /order az ibkrfacade-en.
+# Determinisztikus service, nem LLM (2026-10-15): verify, kereskedési idő, POST /order az ibkrfacade-en.
 # Az egyetlen Auxin-container az ibkr-backend hálózaton (IBKR írási jog).
 name: execution
 unit: core

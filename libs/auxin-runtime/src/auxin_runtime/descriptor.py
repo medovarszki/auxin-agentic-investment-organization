@@ -31,7 +31,7 @@ class Limits(_Spec):
 
 
 class Budget(_Spec):
-    per_run_usd: float | None = None  # no daily budget (Mihály, 2026-10-26)
+    per_run_usd: float | None = None  # no daily budget (2026-10-26)
 
 
 class Messages(_Spec):

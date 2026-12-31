@@ -2,10 +2,10 @@
 
 Postgres in read-only sessions (`default_transaction_read_only=on`: any write fails), the shared role (decision
 7.); the portfolio live from the IBKR MCP server's read tools, no mirror table (decision 7.). Its two actions,
-both on a PAPER account only and one flow at a time: a scan_trigger to Research, like `make scan` (Mihály,
-2026-10-30), and a manually entered idea (Mihály, 2026-10-31): recorded in the decision log through the knowledge
+both on a PAPER account only and one flow at a time: a scan_trigger to Research, like `make scan`
+(2026-10-30), and a manually entered idea (2026-10-31): recorded in the decision log through the knowledge
 REST, then sent to the Portfolio Manager like a Research idea. The live view follows both from the task store, the
-decision log and the agents' activity steps. The human's feedback on an agent's step (Mihály, 2026-12-30) also goes
+decision log and the agents' activity steps. The human's feedback on an agent's step (2026-12-30) also goes
 through the knowledge REST; it starts no flow, the agent gets it with its next task of the same type.
 """
 import asyncio

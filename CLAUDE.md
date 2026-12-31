@@ -5,12 +5,12 @@ Ez a fájl a repón dolgozó fejlesztő-sessionöknek szól, nem a futó agentek
 ## Kezdés
 - Olvasd el a `README.md`-t és a `docs/ORG.md`-t (szervezeti terv).
 - Fázisonként haladunk.
-- A `README.md` „Szervezeti modell” fejezete a szervezet naprakész leírása (egységek, pozíciók, folyamatok, szabályok, ellenőrzési pontok): minden szerep-, folyamat- vagy szabályváltozással együtt frissítsd (Mihály kérése, 2026-10-16).
+- A `README.md` „Szervezeti modell” fejezete a szervezet naprakész leírása (egységek, pozíciók, folyamatok, szabályok, ellenőrzési pontok): minden szerep-, folyamat- vagy szabályváltozással együtt frissítsd (2026-10-16).
 - MVP készül: döntési opcióknál az implementációban legegyszerűbbet javasold elsőnek.
 
 ## Szabályok
 - Kommunikáció: tömör, magyar nyelvű, technikai kifejezések angolul.
-- Git: közvetlenül a `main` branchre dolgozunk, nincs feature branch (Mihály döntése, 2026-10-14). Minden commit után azonnal push az `origin/main`-re, külön kérdés nélkül (Mihály döntése, 2026-12-31); force push soha.
+- Git: közvetlenül a `main` branchre dolgozunk, nincs feature branch (2026-10-14). Minden commit után azonnal push az `origin/main`-re, külön kérdés nélkül (2026-12-31); force push soha.
 - Mellékhatás előtt kérdezz: csomagtelepítés, hálózati hívás, docker build/run, bármilyen (szimulált) megbízás első leadása.
 - Titok soha nem kerül a repóba vagy image-be; csak `.env.example`.
 - Agent-container: non-root user, legkisebb jogosultság, egress allowlist, erőforrás- és költséglimitek.

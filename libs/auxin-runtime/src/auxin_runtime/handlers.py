@@ -342,7 +342,7 @@ def portfolio_manager(desc: AgentDescriptor, agent_dir: Path) -> Handler:
                 await reject(f"PM approved, rule gate rejected: {exc.reason}", exc.rule, snapshot)
 
             order = Order(decision_id=uuid.uuid4(), instrument=inst, side="BUY", quantity=quantity)
-            # Pre-trade risk check (Risk veto, Mihály 2026-12-01), before the order is recorded: a vetoed order must never
+            # Pre-trade risk check (Risk veto, 2026-12-01), before the order is recorded: a vetoed order must never
             # reach the log, or execute_pending would place it. No answer from Risk = no BUY (fail closed).
             check = task_summary(await send(
                 sender=desc.name, recipient="risk", type=MessageType.PRE_TRADE_CHECK,

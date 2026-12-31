@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-# Every task, from WORKING (Mihály, 2026-11-11). The chains are synchronous: a scan or review task also waits for the
+# Every task, from WORKING (2026-11-11). The chains are synchronous: a scan or review task also waits for the
 # tasks it starts downstream, so the whole chain has to fit.
 TASK_TIMEOUT = timedelta(minutes=10)
 

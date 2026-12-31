@@ -64,7 +64,7 @@
     "budget": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Opcionális futásonkénti keret; napi költségkeret nincs (Mihály, 2026-10-26)",
+      "description": "Opcionális futásonkénti keret; napi költségkeret nincs (2026-10-26)",
       "properties": {
         "per_run_usd": {"type": "number", "exclusiveMinimum": 0}
       }

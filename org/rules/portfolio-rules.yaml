@@ -1,6 +1,6 @@
 # Portfólió-szabályok – a Portfolio Manager kapuja ezeket alkalmazza.
 # A szabályok determinisztikusan ellenőrizhetők (rule-check), az agent nem írhatja felül őket.
-# Módosítás csak Mihály jóváhagyásával. Felülvizsgálat: a szektorszabály ideiglenes.
+# Módosítás csak a CEO jóváhagyásával. Felülvizsgálat: a szektorszabály ideiglenes.
 version: 1
 effective_from: 2026-10-14
 
@@ -32,7 +32,7 @@ sector:
   max_sector_weight_pct: 25.0
   # Egy új pozíció vagy növelés nem viheti a szektor összsúlyát a limit fölé.
   # Minden ETF (szektor-ETF is) a diversified kategóriába esik: az IBKR industry ETF-eknél üres
-  # (Mihály, 2026-10-16, 1.b). A szektorsúlyba csak a részvények számítanak.
+  # (2026-10-16, 1.b). A szektorsúlyba csak a részvények számítanak.
   etf_treatment:
     sector_etf: diversified
     broad_etf: diversified
@@ -42,7 +42,7 @@ sector:
   review_note: "Ideiglenes szabály, később felülvizsgálandó."
 
 risk_bucket:
-  # A cég kockázatossága szerinti 4 kategória (Mihály, 2026-10-22). A besorolás a PM ítélete (skill: risk-bucket),
+  # A cég kockázatossága szerinti 4 kategória (2026-10-22). A besorolás a PM ítélete (skill: risk-bucket),
   # a vételi orderrel együtt a döntési naplóba kerül; a limitet a runtime-kapu ellenőrzi, mint a szektorlimitet.
   # weight = a bucket pozícióinak piaci értéke / NAV * 100 (a NAV a cash-t is tartalmazza), részvény és ETF egyaránt.
   # Bucket nélküli régi pozíció (a szabály előtt vett) nem számít bele.
@@ -52,10 +52,10 @@ risk_bucket:
     2: {name: mérsékelt, max_weight_pct: 25.0}      # nyereséges, piaci átlag körüli volatilitás; szektor-ETF
     3: {name: növekedési, max_weight_pct: 25.0}     # gyors növekedés vagy ciklikus, átlag feletti volatilitás
     4: {name: spekulatív, max_weight_pct: 25.0}     # veszteséges / korai szakasz, kis cég, bináris kimenetek
-  # Mind a 4 bucket <= 25% NAV (Mihály, 2026-10-22): a cash a puffer, teljes befektetettség csak tökéletes egyensúlynál.
+  # Mind a 4 bucket <= 25% NAV (2026-10-22): a cash a puffer, teljes befektetettség csak tökéletes egyensúlynál.
 
 risk:
-  # Független Risk pozíció (Mihály, 2026-12-01; terv: docs/RISK.md). Determinisztikus, historical simulation.
+  # Független Risk pozíció (2026-12-01; terv: docs/RISK.md). Determinisztikus, historical simulation.
   # soft (max_*): riasztás a döntési naplóba és a review-ba, valamint BUY-vétó (pre-trade, a teljesülés utáni állapotra).
   # hard (hard_*): kényszerített REDUCE / CLOSE a Risk döntésével (a Research HOLD-ját felülírja); a portfólió-drawdown
   # hard küszöbe risk-off: nincs új BUY. Minden érték % NAV, a cash kockázatmentes (csak USD).
@@ -87,7 +87,7 @@ risk:
 
 rejections:
   max_rounds_per_item: 0      # nincs visszadobási kör: az elutasítás végleges, csak új ötletként jöhet újra
-  # Újrajavaslás (Mihály, 2026-11-11): az érdemi (thesis) elutasítás után az instrumentum cooldownba kerül; ezalatt
+  # Újrajavaslás (2026-11-11): az érdemi (thesis) elutasítás után az instrumentum cooldownba kerül; ezalatt
   # a Research csak `revisit` blokkal javasolhatja újra (mi változott + az elutasítás utáni dátumú források), különben
   # a runtime a PM előtt kiszűri. A szabálykapu (pre-check) és a csak adathiány miatti (reject_basis: data)
   # elutasítás nem indít cooldownt. Ismételt elutasításnál hosszabb ablak és több új forrás kell.
@@ -99,16 +99,16 @@ rejections:
     repeat_min_new_sources: 2
 
 approvals:
-  # Tech demo, csak paper számla: nincs emberi jóváhagyás (Mihály, 2026-10-14). Élő számlánál újra true.
+  # Tech demo, csak paper számla: nincs emberi jóváhagyás (2026-10-14). Élő számlánál újra true.
   human_approval_before_every_order: false
   paper_account_only: true
 
 orders:
   default_type: MKT
-  # Törtrészvény tiltva (Mihály, 2026-12-31): az Order séma csak egész darabszámot fogad el (auxin_schemas.domain).
+  # Törtrészvény tiltva (2026-12-31): az Order séma csak egész darabszámot fogad el (auxin_schemas.domain).
   # Ha a számlán mégis lenne tört (pl. split után), a review és az eladás csak az egész darabokat kezeli.
   whole_shares_only: true
-  # Függő vétel (Mihály, 2026-12-31): a még nem teljesült BUY a megbízás értékén foglalja a cash-t, a szektor-, a
+  # Függő vétel (2026-12-31): a még nem teljesült BUY a megbízás értékén foglalja a cash-t, a szektor-, a
   # bucket- és a kockázati limitet (PM-kapu és Risk-vétó); ugyanarra a papírra nem jöhet második vétel.
   pending_buys_reserve_limits: true
   task_timeout_minutes: 10    # minden taszkra, a WORKING állapottól; utána FAILED
