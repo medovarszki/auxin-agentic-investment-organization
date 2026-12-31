@@ -10,8 +10,8 @@ Ez a fájl a repón dolgozó fejlesztő-sessionöknek szól, nem a futó agentek
 
 ## Szabályok
 - Kommunikáció: tömör, magyar nyelvű, technikai kifejezések angolul.
-- Git: közvetlenül a `main` branchre dolgozunk, nincs feature branch (Mihály döntése, 2026-10-14).
-- Mellékhatás előtt kérdezz: csomagtelepítés, hálózati hívás, docker build/run, git push, bármilyen (szimulált) megbízás első leadása. Push csak kifejezett kérésre.
+- Git: közvetlenül a `main` branchre dolgozunk, nincs feature branch (Mihály döntése, 2026-10-14). Minden commit után azonnal push az `origin/main`-re, külön kérdés nélkül (Mihály döntése, 2026-12-31); force push soha.
+- Mellékhatás előtt kérdezz: csomagtelepítés, hálózati hívás, docker build/run, bármilyen (szimulált) megbízás első leadása.
 - Titok soha nem kerül a repóba vagy image-be; csak `.env.example`.
 - Agent-container: non-root user, legkisebb jogosultság, egress allowlist, erőforrás- és költséglimitek.
 - Pénzügy: alapértelmezés az IBKR paper számla; IBKR írási jog csak az Execution agenté.
