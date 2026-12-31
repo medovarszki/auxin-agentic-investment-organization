@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|
 | **Research** | AI-ágens (Claude Sonnet 5.5) | Minden futtatáskor (`scan`) átnézi a piacot: híreket, jegybanki döntéseket, makroadatokat, gyorsjelentéseket, a piaci hangulatot és a domináns narratívákat. Minden scanben legalább 8 jelöltet néz meg több szempontból (narratíva, túladott minőségi papír, gyorsjelentés, elemzői és bennfentes lépések, lemaradó szektor), és ezekből 2–3 befektetési ötletet küld a PM-nek, datált, ellenőrzött forrásokkal és saját megbízhatósági jelzéssel (alacsony / közepes / magas). Ő az ötletforrás, a szűrő a PM: a piaci hangulat, a 15%-os küszöb vagy a portfólió állapota miatt nem tart vissza ötletet. Délután, a napi felülvizsgálatkor egyenként újraértékeli az összes nyitott pozíciót (tartás, csökkentés vagy zárás); csökkentés vagy zárás esetén eladási megbízás születik. A kiértékeléskor a lezárt pozíciók tényleges hozamából (ezt a rendszer számolja ki) tanulságot ír, amelyet a következő döntéseinél figyelembe vesz. |
 | **Portfolio Manager** | AI-ágens (Claude Opus 5.5) + kódba írt szabálykapu | Minden ötletet a portfólió ismeretében megtámad: belefér-e (van-e szabad pénz, nem duplázza-e meg ugyanazt a fogadást, van-e hely az adott kockázati kategóriában), és csak utána kutat. Dönt: **vétel** saját javaslattal (célár, időtáv, kockázatok, források, meggyőződés 1–5) vagy **elutasítás** indoklással. Amit elfogad, abból a kód megbízást méretez. |
-| **Execution** | Determinisztikus program, nem AI | Ellenőrzi a megbízást (demo számla-e, egyezik-e a PM döntésével, van-e friss ár), és leadja a brokernél, csak kereskedési időben: zárt piacnál a megbízás függőben marad, és a napi felülvizsgálat elején megy ki. |
+| **Execution** | Determinisztikus program, nem AI | Ellenőrzi a megbízást (demo számla-e, egyezik-e a PM döntésével, van-e friss ár), és leadja a brokernél, csak kereskedési időben: zárt piacnál vagy brokerkiesésnél a megbízás függőben marad, és a napi felülvizsgálat elején megy ki. Eladásnál a folyamatban lévő eladásokat is levonja a tartott mennyiségből. |
 | **Risk** | Determinisztikus program, nem AI; független, a CEO-nak (human) jelent | Naponta 15:00-kor méri a portfólió kockázatát: VaR és Expected Shortfall (historical simulation, 250 nap), béta a SPY-hoz, korreláló pozíciók, drawdown. Minden limitsértésről riasztást ír, a pozíciót érintőt a délutáni review is megkapja. Kemény sértésnél maga dönt csökkentésről vagy zárásról. Minden vétel előtt megnézi, hogyan változna a kockázat, és ha limitet sértene, megvétózza. |
 
 Szándékosan **két különböző AI-modell** dolgozik a két ágensben: így az ötletet más „gondolkodásmód” vizsgálja felül, mint amelyik kitalálta. A kockázatkezelés pedig nem a befektetési döntéshozónak jelent: a Risk független, a PM nem írhatja felül.
@@ -407,7 +407,7 @@ sequenceDiagram
             PM->>PM: size_sell (LLM nélkül)
             PM-->>KB: SELL order
             PM->>E: order
-            E->>IB: POST /order (SELL ≤ tartott)
+            E->>IB: POST /order (SELL ≤ tartott − folyamatban lévő eladás)
             E-->>KB: fill / order_reject
         end
     end
@@ -434,7 +434,7 @@ sequenceDiagram
     alt van eladandó mennyiség
         PM-->>KB: SELL order
         PM->>E: order
-        E->>IB: POST /order (SELL ≤ tartott)
+        E->>IB: POST /order (SELL ≤ tartott − folyamatban lévő eladás)
         E-->>KB: fill / order_reject
     end
     Note over PM,E: a lezárás után a 21:00-s (vagy kézi) evaluate<br/>decision_outcome-ot és tanulságot csinál
