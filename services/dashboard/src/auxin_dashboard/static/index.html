@@ -48,6 +48,16 @@
   .agent.waiting { border-style: dashed; }
   .waiting .dot { background: var(--warn); }
   @keyframes pulse { 50% { opacity: .25; } }
+  #busy { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center;
+          padding: 8px 16px; background: var(--accent); color: var(--bg); }
+  #busy[hidden] { display: none; }
+  #busy a { color: inherit; text-decoration: none; }
+  #busy a:hover { text-decoration: underline; }
+  #busy .dot { width: 11px; height: 11px; background: currentColor; animation: pulse 1s ease-in-out infinite; }
+  #busy .wait { opacity: .8; font-size: 13px; }
+  #busy .t { font-variant-numeric: tabular-nums; }
+  #calm { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { #busy .dot { animation: none; } }
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent);
           border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -219,6 +229,7 @@
 <body>
 <header>
   <h1>Auxin</h1>
+  <span id="calm" hidden></span>
   <nav id="tabs">
     <button data-tab="org">Szervezet</button>
     <button data-tab="policy">Politika</button>
@@ -239,6 +250,7 @@
   <button id="idea-add" class="small primary">＋ Saját ötlet</button>
   <button id="refresh" class="small icon" title="Frissítés" aria-label="Frissítés">⟳</button>
 </header>
+<div id="busy" hidden></div>
 <dialog id="idea-dlg">
   <form method="dialog" id="idea-form">
     <h2>Saját befektetési ötlet</h2>
@@ -1867,6 +1879,41 @@ $revForm.elements.recommendation.addEventListener("change", syncReview);
 $revForm.addEventListener("submit", sendReview);
 window.addEventListener("hashchange", render);
 render();
+
+// The status bar under the header (every tab) and the browser tab's title: which agent is at work right now.
+const $busy = document.getElementById("busy"), $calm = document.getElementById("calm"), TITLE = document.title;
+let busyTimer = null, busyHtml = "", busySince = {};  // busySince: task_id -> start on this browser's clock
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function tickBusy() {
+  $busy.querySelectorAll("[data-since]").forEach(t => {
+    t.textContent = clock(Math.max(0, Math.round((Date.now() - busySince[t.dataset.since]) / 1000)));
+  });
+}
+
+async function pollBusy() {
+  clearTimeout(busyTimer);
+  let tasks = [], error = false;
+  try { tasks = await api("/api/active"); } catch { error = true; }
+  const working = tasks.filter(t => !t.waiting), waiting = tasks.filter(t => t.waiting);
+  busySince = Object.fromEntries(tasks.map(t => [t.task_id, busySince[t.task_id] ?? Date.now() - t.seconds * 1000]));
+  const html = working.map(t => `<a href="#live/${esc(t.trace_id)}" title="Az élő folyamat megnyitása"><span class="dot"></span><b>${
+      esc(t.role)} dolgozik</b> · ${esc(t.subject)} · <span class="t" data-since="${esc(t.task_id)}"></span></a>`).join("") +
+    waiting.map(t => `<a class="wait" href="#live/${esc(t.trace_id)}" title="Átadta a munkát, a következő agentre vár">⏸ ${
+      esc(t.role)} vár</a>`).join("");
+  if (html !== busyHtml) $busy.innerHTML = busyHtml = html;
+  $busy.hidden = !tasks.length;
+  $calm.hidden = tasks.length > 0;
+  $calm.textContent = error ? "○ nincs kapcsolat" : "● nyugalom";
+  const roles = [...new Set(working.map(t => t.role))];
+  document.title = roles.length ? `● ${roles.join(", ")} dolgozik – Auxin` : TITLE;
+  tickBusy();
+  clearTimeout(busyTimer);
+  busyTimer = setTimeout(pollBusy, 3000);
+}
+setInterval(tickBusy, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollBusy(); });  // hidden tabs are throttled
+pollBusy();
 </script>
 </body>
 </html>

@@ -36,6 +36,7 @@ from auxin_schemas.knowledge import DecisionKind, DecisionRecord, Feedback, Feed
 from auxin_schemas.metadata import MessageType
 from auxin_schemas.portfolio import portfolio_stats, realized_pnl, return_attribution
 from auxin_schemas.risk import backtest, breach_ages, breach_key
+from auxin_schemas.task import TASK_TIMEOUT
 
 log = logging.getLogger("auxin.dashboard")
 STATIC = Path(__file__).parent / "static"
@@ -628,6 +629,23 @@ async def live(trace_id: str) -> dict:
     running = starting or any(t["state"] in ("SUBMITTED", "WORKING") for t in tasks)
     return {"trace_id": trace_id, "running": running, "outcome": None if running else await _outcome(trace_id),
             "tasks": tasks, "decisions": await _with_feedback(events), "activity": activity}
+
+
+ACTIVE_WINDOW = TASK_TIMEOUT + timedelta(minutes=1)
+
+
+@app.get("/api/active")
+async def active() -> list[dict]:
+    """Who is at work right now, for the status bar: the open tasks, whichever way their flow was started.
+    A task stays WORKING while the agents it handed work to are running: `waiting` marks those (an open task in the same
+    flow was sent by this agent). A task older than the task timeout was left open by a stopped container: not listed."""
+    now = datetime.now(UTC).replace(tzinfo=None)  # a2a_tasks.last_updated is naive UTC, set when the work started
+    rows = await _rows(f"SELECT {TASK_COLUMNS}, last_updated FROM a2a_tasks WHERE status->>'state' ~ '(SUBMITTED|WORKING)$' "
+                       "AND last_updated > :since ORDER BY last_updated DESC", since=now - ACTIVE_WINDOW)
+    senders = {(r["trace_id"], r["sender"]) for r in rows}
+    return [{"task_id": r["task_id"], "agent": r["agent"], "role": AGENT_ROLES.get(r["agent"], r["agent"]),
+             "subject": r["subject"], "trace_id": r["trace_id"], "waiting": (r["trace_id"], r["agent"]) in senders,
+             "seconds": max(0, int((now - r["last_updated"]).total_seconds()))} for r in rows]
 
 
 @app.get("/api/tasks")
