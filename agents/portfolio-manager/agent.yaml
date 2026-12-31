@@ -15,6 +15,4 @@ messages:
   produces: [idea_reject, proposal_reject, order, review_request, execute_pending, pre_trade_check]
 permissions: {ibkr: read, knowledge_base: read}
 egress: []
-schedule:
-  - {name: daily-position-review, cron: "30 15 * * 1-5"}  # Europe/Budapest
 limits: {max_concurrent_tasks: 1, max_turns: 80}

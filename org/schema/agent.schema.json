@@ -41,15 +41,6 @@
       }
     },
     "egress": {"type": "array", "items": {"type": "string"}, "description": "Kimenő hálózati allowlist (host:port); a 4. fázisban töltjük ki"},
-    "schedule": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "cron"],
-        "properties": {"name": {"type": "string"}, "cron": {"type": "string"}}
-      }
-    },
     "limits": {
       "type": "object",
       "additionalProperties": false,

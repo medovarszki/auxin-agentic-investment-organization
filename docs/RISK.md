@@ -4,7 +4,7 @@
 
 ## Megvalósítás (R1 + R2)
 
-Kód: `libs/auxin-schemas/src/auxin_schemas/risk.py` (számítás, tiszta Python, új függőség nélkül), `libs/auxin-runtime/src/auxin_runtime/risk.py` (napi futás, pre-trade), `agents/risk/` (leíró, működési rend, Dockerfile), `risk_snapshots` tábla (knowledge, `0003` migráció), dashboard „Risk” fül (`GET /api/risk`), scheduler `risk` job (15:00), `make risk`, `make risks`.
+Kód: `libs/auxin-schemas/src/auxin_schemas/risk.py` (számítás, tiszta Python, új függőség nélkül), `libs/auxin-runtime/src/auxin_runtime/risk.py` (napi futás, pre-trade), `agents/risk/` (leíró, működési rend, Dockerfile), `risk_snapshots` tábla (knowledge, `0003` migráció), dashboard „Risk” fül (`GET /api/risk`), scheduler `risk` job (alapértelmezés 15:00, a review előtt; a dashboard „Ütemezés” fülén állítható), `make risk`, `make risks`.
 
 Eltérések a tervtől (a legegyszerűbb megoldás):
 - **Nincs külön `risk_alert` A2A üzenet** a PM-nek: a riasztás a döntési naplóba kerül (`risk_alert`), és a PM a 15:30-as review-nál onnan teszi a `review_request` `risk_alerts` mezőjébe.
@@ -147,8 +147,6 @@ messages:
   produces: [risk_report, risk_alert, risk_reduce, pre_trade_result, risk_reject, risk_limit_proposal]
 permissions: {ibkr: read, knowledge_base: read}
 egress: []
-schedule:
-  - {name: daily-risk, cron: "0 15 * * 1-5"}  # Europe/Budapest, a 15:30-as review előtt
 ```
 
 - `org.yaml`: a `risk` egység `active`, pozíció: `{id: risk-manager, agent: agents/risk, reports_to: human}`.

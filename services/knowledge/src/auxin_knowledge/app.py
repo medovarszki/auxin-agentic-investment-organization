@@ -27,6 +27,7 @@ from auxin_schemas.knowledge import (
     Activity, CompanyNote, DecisionKind, DecisionRecord, Feedback, FeedbackActive, FeedbackRequest, Lesson,
     RiskSnapshot, Written,
 )
+from auxin_schemas.schedule import Job, JobSchedule
 
 log = logging.getLogger("auxin.knowledge")
 MIGRATIONS = Path(__file__).parent / "migrations" / "alembic.ini"
@@ -148,6 +149,19 @@ async def get_risk_snapshots(days: int | None = None, limit: int = Query(default
     """The Risk function's runs (newest first) and the highest NAV it ever recorded."""
     return {"snapshots": await repo.risk_snapshots(engine, days=days, limit=limit),
             "peak_nav": await repo.peak_nav(engine)}
+
+
+@api.get("/schedules")
+async def get_schedules() -> dict:
+    """The job schedules the human changed; the others run at their defaults (auxin_schemas.schedule)."""
+    return await repo.schedules(engine)
+
+
+@api.put("/schedules/{job}")
+async def put_schedule(job: Job, schedule: JobSchedule) -> dict:
+    await repo.set_schedule(engine, job, schedule)
+    log.info(json.dumps({"event": "schedule_changed", "job": job, **schedule.model_dump(mode="json")}))
+    return schedule.model_dump(mode="json")
 
 
 @api.get("/decisions")

@@ -11,6 +11,7 @@ import httpx
 from auxin_schemas.knowledge import (
     Activity, DecisionRecord, Feedback, FeedbackRequest, Lesson, RiskSnapshot, Written,
 )
+from auxin_schemas.schedule import Job, JobSchedule
 
 log = logging.getLogger("auxin.runtime")
 
@@ -51,6 +52,15 @@ async def record_feedback(feedback: Feedback) -> Written | None:
 async def set_feedback_active(feedback_id: str, active: bool) -> dict:
     """Switches a feedback on or off; raises httpx.HTTPStatusError (404) if there is no such feedback."""
     return await _send("PATCH", f"/feedback/{feedback_id}", {"active": active})
+
+
+async def get_schedules() -> dict:
+    """The changed job schedules (job -> {enabled, time, days}); raises if the service is not configured or fails."""
+    return await _get("/schedules", {})
+
+
+async def set_schedule(job: Job, schedule: JobSchedule) -> dict:
+    return await _send("PUT", f"/schedules/{job}", schedule.model_dump(mode="json"))
 
 
 async def apply_feedback(request: FeedbackRequest) -> list[dict]:

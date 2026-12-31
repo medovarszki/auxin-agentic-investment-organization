@@ -6,7 +6,8 @@ both on a PAPER account only and one flow at a time: a scan_trigger to Research,
 (2026-10-30), and a manually entered idea (2026-10-31): recorded in the decision log through the knowledge
 REST, then sent to the Portfolio Manager like a Research idea. The live view follows both from the task store, the
 decision log and the agents' activity steps. The human's feedback on an agent's step (2026-12-30) also goes
-through the knowledge REST; it starts no flow, the agent gets it with its next task of the same type.
+through the knowledge REST; it starts no flow, the agent gets it with its next task of the same type. So do the
+scheduler's job times (days, on/off), which the scheduler picks up by itself.
 """
 import asyncio
 import json
@@ -30,12 +31,13 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from auxin_a2a.client import new_trace_id, send, task_summary
 from auxin_a2a.store import database_url
 from auxin_runtime.ibkr import read_tools
-from auxin_runtime.knowledge import record_decision, record_feedback, set_feedback_active
+from auxin_runtime.knowledge import record_decision, record_feedback, set_feedback_active, set_schedule
 from auxin_schemas.domain import InstrumentRef, ManualIdea, ReviewResult
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord, Feedback, FeedbackActive
 from auxin_schemas.metadata import MessageType
 from auxin_schemas.portfolio import portfolio_stats, realized_pnl, return_attribution
 from auxin_schemas.risk import backtest, breach_ages, breach_key
+from auxin_schemas.schedule import DEFAULT_SCHEDULE, TIMEZONE, Job, JobSchedule, effective_schedule, next_run
 from auxin_schemas.task import TASK_TIMEOUT
 
 log = logging.getLogger("auxin.dashboard")
@@ -852,6 +854,26 @@ async def outcomes() -> dict:
     lessons = await _rows("SELECT created_at, symbol, conid, decision_id, return_pct, lesson FROM lessons "
                           "ORDER BY created_at DESC")
     return {"closed": closed, "lessons": lessons}
+
+
+@app.get("/api/schedule")
+async def schedule() -> dict:
+    """When each scheduler job runs (the human's changes over the defaults), in the order of the day."""
+    stored = {r["job"]: {"enabled": r["enabled"], "time": r["time"], "days": _json(r["days"])}
+              for r in await _rows("SELECT job, enabled, time, days FROM job_schedules")}
+    now = datetime.now(UTC)
+    jobs = [{"job": job, **s.model_dump(mode="json"), "default": DEFAULT_SCHEDULE[job].model_dump(mode="json"),
+             "next_run": next_run(s, now)} for job, s in effective_schedule(stored).items()]
+    return {"timezone": TIMEZONE, "jobs": sorted(jobs, key=lambda j: j["time"])}
+
+
+@app.put("/api/schedule/{job}")
+async def change_schedule(job: Job, body: JobSchedule) -> dict:
+    """Changes one job's time, days or on/off; the scheduler takes it over within seconds. Starts nothing now."""
+    try:
+        return await set_schedule(job, body)
+    except (httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(503, {"message": f"knowledge service: {type(exc).__name__}: {exc}"}) from None
 
 
 class FeedbackIn(BaseModel):

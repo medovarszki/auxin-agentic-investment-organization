@@ -8,8 +8,11 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from auxin_knowledge.db import CompanyNoteRow, Decision, FeedbackRow, FeedbackUseRow, LessonRow, RiskSnapshotRow
+from auxin_knowledge.db import (
+    CompanyNoteRow, Decision, FeedbackRow, FeedbackUseRow, JobScheduleRow, LessonRow, RiskSnapshotRow,
+)
 from auxin_schemas.knowledge import REJECTION_KINDS, FeedbackRequest, Written
+from auxin_schemas.schedule import Job, JobSchedule
 
 # Columns returned to readers; payload / snapshot / trace context only where the detail is asked for.
 DECISION_COLUMNS = ("id", "created_at", "kind", "agent", "conid", "symbol", "summary", "idea_id", "decision_id")
@@ -118,6 +121,20 @@ async def company_history(engine: AsyncEngine, conid: int) -> dict:
         "company_notes": notes,
         "lessons": lessons,
     }
+
+
+async def schedules(engine: AsyncEngine) -> dict[str, dict]:
+    table = JobScheduleRow.__table__.columns
+    async with engine.connect() as conn:
+        rows = await conn.execute(select(table.job, table.enabled, table.time, table.days))
+        return {r.job: {"enabled": r.enabled, "time": r.time, "days": r.days} for r in rows}
+
+
+async def set_schedule(engine: AsyncEngine, job: Job, schedule: JobSchedule) -> None:
+    values = schedule.model_dump(mode="json")
+    stmt = insert(JobScheduleRow).values(job=job.value, **values)
+    async with engine.begin() as conn:
+        await conn.execute(stmt.on_conflict_do_update(index_elements=["job"], set_=values | {"updated_at": func.now()}))
 
 
 async def set_feedback_active(engine: AsyncEngine, feedback_id: UUID, active: bool) -> bool:

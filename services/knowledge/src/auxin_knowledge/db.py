@@ -153,5 +153,17 @@ class RiskSnapshotRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class JobScheduleRow(Base):
+    """When a scheduler job runs, if the human changed it (auxin_schemas.schedule); configuration, not memory."""
+
+    __tablename__ = "job_schedules"
+
+    job: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    time: Mapped[str] = mapped_column(Text)
+    days: Mapped[list] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 def make_engine() -> AsyncEngine:
     return create_async_engine(database_url(), pool_pre_ping=True)

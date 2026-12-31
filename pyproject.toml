@@ -23,5 +23,5 @@ members = ["libs/*", "mcp-servers/ibkr", "services/knowledge", "services/schedul
 dev = ["pytest==9.1.1", "pyyaml==6.0.3", "jsonschema==4.26.0"]
 
 [tool.pytest.ini_options]
-testpaths = ["libs"]
+testpaths = ["libs", "services"]
 addopts = "--import-mode=importlib"

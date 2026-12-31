@@ -160,6 +160,10 @@
   .ev .meta { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
   .facts { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 6px 0; font-size: 13px; }
   .facts span b { font-weight: 600; }
+  .sched { align-items: center; gap: 10px 20px; }
+  .sched label { white-space: nowrap; }
+  .sched input[type=time] { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px;
+                            background: var(--bg); color: var(--text); }
   .lede { font-size: 15px; margin: 4px 0 8px; }
   ul.src { margin: 4px 0; padding-left: 18px; font-size: 13px; }
   .ag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
@@ -241,6 +245,7 @@
     <button data-tab="decisions">Döntési napló</button>
     <button data-tab="agents">Agentek</button>
     <button data-tab="tasks">Taszkok</button>
+    <button data-tab="schedule">Ütemezés</button>
   </nav>
   <span class="scan-grp"><button id="scan" class="small primary">▶ Ötletgenerálás</button>
   <select id="scan-bucket" class="small" title="Melyik kockázati bucketből keressen jelölteket a Research">
@@ -912,7 +917,7 @@ function positionCard(p) {
     <div class="kv"><span>Broker (IBKR)</span><span class="${d.permissions.ibkr === "read_write" ? "warn" : ""}">${ACCESS[d.permissions.ibkr]}${d.permissions.ibkr === "read_write" ? " · megbízást adhat le" : ""}</span>
       <span>Tudásbázis</span><span>${ACCESS[d.permissions.knowledge_base]}${llm ? " (a runtime ír a strukturált kimenetből)" : ""}</span>
       <span>Internet</span><span>${(d.egress || []).length ? esc(d.egress.join(", ")) : llm ? "csak a Claude API, proxyn át" : "nincs"}</span>
-      ${(d.schedule || []).map(s => `<span>Ütemezés</span><span>${esc(s.name)} <span class="mono muted">${esc(s.cron)}</span></span>`).join("")}
+      ${["research", "portfolio-manager", "risk"].includes(p.id) ? `<span>Ütemezés</span><span><a href="#schedule">az Ütemezés fülön</a></span>` : ""}
       <span>Limitek</span><span>${d.limits.max_concurrent_tasks} párhuzamos taszk${llm ? ` · ${d.limits.max_turns} LLM-kör / taszk` : ""}</span></div>
     ${p.instructions ? `<h3>Munkaköri leírás és feladat-promptok</h3>
       <button class="small" data-doc="${esc(p.id)}/role">Szerep-prompt (CLAUDE.md)</button>
@@ -1066,7 +1071,7 @@ const byRisk = (a, b) => (b.stats?.risk_share_pct ?? -1e9) - (a.stats?.risk_shar
 // Capital share vs. share of the portfolio's variance, among the measured positions.
 function riskShareHtml(pos, st, hasRun) {
   if (!pos.length) return none("Nincs nyitott pozíció.");
-  if (st.vol_pct == null) return none(hasRun ? "A kockázati részesedéshez a következő Risk-futás kell (munkanapokon 15:00, kézzel: make risk)." : "Még nincs Risk-mérés.");
+  if (st.vol_pct == null) return none(hasRun ? "A kockázati részesedéshez a következő Risk-futás kell (ütemezve az Ütemezés fül szerint, kézzel: make risk)." : "Még nincs Risk-mérés.");
   const rows = pos.filter(x => x.stats?.risk_share_pct != null).sort(byRisk), base = sum(rows.map(x => x.market_value));
   const cap = x => x.market_value / base * 100, hi = Math.max(...rows.flatMap(x => [cap(x), x.stats.risk_share_pct]));
   const bar = (v, color) => `<div class="l"><i style="width:${Math.max(0, v) / hi * 82}%;background:var(--${color})"></i><span>${dash(v, 1, "%")}</span></div>`;
@@ -1290,7 +1295,7 @@ const views = {
     const tag = (level) => `<span class="tag ${level === "hard" ? "bad" : "warn"}">${level === "hard" ? "kemény" : "soft"}</span>`;
     const lastRun = d.runs[0];
     let html = `<p class="lede">Független kockázatkezelés: a portfólió kockázata a limitekhez mérve.
-        <span class="muted">Determinisztikus, nem AI; a CEO-nak (human) jelent, a PM nem írhatja felül. Napi mérés 15:00-kor (kézzel: <span class="mono">make risk</span>),
+        <span class="muted">Determinisztikus, nem AI; a CEO-nak (human) jelent, a PM nem írhatja felül. Ütemezett mérés (<a href="#schedule">Ütemezés</a>; kézzel: <span class="mono">make risk</span>),
         és minden vétel előtt pre-trade ellenőrzés. Forrás: <span class="mono">portfolio-rules.yaml</span> <span class="mono">risk</span> ·
         <a href="#org/risk">működési rend</a>.</span></p>
       ${lastRun && lastRun.state === "FAILED" ? `<div class="err"><b>Az utolsó kockázatmérés hibával zárult</b> (${time(lastRun.last_updated + "Z")}): ${esc(lastRun.status_message)}.
@@ -1318,7 +1323,7 @@ const views = {
         <div class="ag"><h2>NAV <span class="muted" style="font-weight:400;font-size:12px">USD</span></h2>
           ${lineChart(X, [{name: "NAV", color: "var(--s1)", y: S.map(x => x.nav)}], [], "", {zero: false, digits: 0})}</div>
       </div>
-      ${S.length < 2 ? none("Egy mérés van: az idősor a napi futásokkal (munkanapokon 15:00) épül.") : ""}
+      ${S.length < 2 ? none("Egy mérés van: az idősor az ütemezett futásokkal épül.") : ""}
 
       <h2>Limitek és sértések</h2>
       <div class="ag-grid"><div class="ag"><h2>Limitek</h2>
@@ -1444,7 +1449,7 @@ const views = {
         ${p.measured_at ? `a Risk utolsó mérése (${time(p.measured_at)}, ${num(lim.window_days, 0)} nap), az élő súlyokkal átszámolva` : "még nincs Risk-mérés"}.
         VaR, ES, drawdown, stresszteszt: <a href="#risk">Risk fül →</a></p>` +
       (p.measured_at && st.missing.length ? `<p class="warn" style="margin:0 0 12px">Nincs mérés: ${st.missing.map(c => esc(symOf(c))).join(", ")}
-        (a legutóbbi Risk-futás óta vett papír). A portfólió bétája, szórása és korrelációja nélküle értendő, a következő futásig (munkanapokon 15:00).</p>` : "") +
+        (a legutóbbi Risk-futás óta vett papír). A portfólió bétája, szórása és korrelációja nélküle értendő, a következő Risk-futásig.</p>` : "") +
       (at.unmatched.length ? `<p class="warn" style="margin:0 0 12px">A realizált P&L hiányos: ${at.unmatched.map(esc).join(", ")} eladásához nincs rögzített vétel a naplóban.</p>` : "") +
       (pos.length || at.closed ? `<div class="ag-grid"><div class="ag"><h2>Honnan jön a kockázat?</h2>${riskShareHtml(pos, st, !!p.measured_at)}</div>
         <div class="ag"><h2>Honnan jön a hozam?</h2>${contributionHtml(pos, at, pc, top)}</div></div>` : "") +
@@ -1844,6 +1849,66 @@ const views = {
       {h: "Trace", f: r => r.trace_id ? `<a class="mono" href="#flow/${esc(r.trace_id)}">${short(r.trace_id)}</a>` : ""},
     ], o.closed);
   },
+};
+
+// The scheduler's jobs on the "Ütemezés" tab: [name, who gets it, what it does].
+const JOB = {
+  scan: ["Ötletgenerálás (scan)", "Research", "Piaci összkép és befektetési ötletek; az ötletek a PM-hez mennek."],
+  risk: ["Kockázatmérés", "Risk", "VaR, ES, béta, drawdown; riasztások, kemény sértésnél csökkentés."],
+  review: ["Pozíció-review", "Portfolio Manager", "A függő megbízások leadása, majd minden nyitott pozíció átnézése."],
+  evaluate: ["Kiértékelés", "Research", "A lezárt pozíciók hozama és a belőlük levont tanulság."],
+};
+const DAY_LABEL = {mon: "H", tue: "K", wed: "Sze", thu: "Cs", fri: "P", sat: "Szo", sun: "V"};
+
+async function saveSchedule(form) {
+  const msg = form.querySelector(".msg");
+  const body = {enabled: form.elements.enabled.checked, time: form.elements.time.value,
+    days: [...form.querySelectorAll("[name=day]:checked")].map(c => c.value)};
+  if (!body.time || !body.days.length) {
+    msg.innerHTML = `<span class="bad">Adj meg időpontot és legalább egy napot (leállításhoz vedd ki a „Fut” pipát).</span>`;
+    return;
+  }
+  try {
+    const r = await fetch(`/api/schedule/${form.dataset.job}`, {method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body)});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  } catch (e) {
+    msg.innerHTML = `<span class="bad">Nem sikerült menteni: ${esc(e.message)}</span>`;
+    return;
+  }
+  await reload();
+}
+
+views.schedule = async () => {
+  const s = await api("/api/schedule");
+  const by = Object.fromEntries(s.jobs.map(j => [j.job, j]));
+  const unmeasured = by.review.enabled && by.review.days.filter(d =>
+    !(by.risk.enabled && by.risk.days.includes(d) && by.risk.time < by.review.time));
+  const days = list => list.map(d => DAY_LABEL[d]).join(", ");
+  $view.innerHTML = `<p class="lede">Melyik szakasz mikor induljon magától. <span class="muted">Az időpontok ${esc(s.timezone)} szerint értendők.
+      A mentett változást a scheduler 15 másodpercen belül átveszi. Tőzsdei ünnepnap-naptár nincs, kimaradt futás nem pótlódik.
+      A kikapcsolt szakasz kézzel továbbra is indítható.</span></p>
+    ${unmeasured && unmeasured.length ? `<div class="err">A pozíció-review előtt nincs aznapi kockázatmérés (${esc(days(unmeasured))}):
+      a review a korábbi mérés riasztásait kapja, és a Risk csökkentései nem a review-val együtt mennek ki.</div>` : ""}
+    ${s.jobs.map(j => {
+      const [name, who, what] = JOB[j.job];
+      return `<form class="role" data-job="${esc(j.job)}">
+        <h2>${esc(name)} <span class="muted" style="font-weight:400;font-size:13px">${esc(who)}</span></h2>
+        <div class="muted">${esc(what)}</div>
+        <div class="facts sched">
+          <label><input type="checkbox" name="enabled"${j.enabled ? " checked" : ""}> <b>Fut</b></label>
+          <label>Időpont <input type="time" name="time" required value="${esc(j.time)}"></label>
+          <span>${Object.entries(DAY_LABEL).map(([d, label]) =>
+            `<label><input type="checkbox" name="day" value="${d}"${j.days.includes(d) ? " checked" : ""}> ${label}</label>`).join(" ")}</span>
+          <button type="submit" class="small primary">Mentés</button>
+        </div>
+        <div class="muted" style="font-size:12px">${j.next_run ? `Következő futás: <b>${esc(new Date(j.next_run).toLocaleString("hu-HU",
+            {timeZone: s.timezone, dateStyle: "full", timeStyle: "short"}))}</b>` : `<b class="warn">Kikapcsolva</b>`}
+          · alapértelmezés: ${esc(j.default.time)}, ${esc(days(j.default.days))}</div>
+        <div class="msg"></div>
+      </form>`;
+    }).join("")}`;
+  $view.querySelectorAll("form[data-job]").forEach(f => f.addEventListener("submit", ev => { ev.preventDefault(); saveSchedule(f); }));
 };
 
 function go(hash) { location.hash = hash; }

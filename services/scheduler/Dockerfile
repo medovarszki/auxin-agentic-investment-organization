@@ -1,4 +1,4 @@
-# Scheduler: timed A2A triggers (09:00 scan, 15:30 review, 21:00 evaluate) on workdays, Europe/Budapest.
+# Scheduler: timed A2A triggers (scan, risk, review, evaluate), Europe/Budapest; times set on the dashboard.
 # Deterministic, no Claude token, no IBKR access. The shared base image already holds the package.
 # Build from the repo root after the base image:
 #   docker build -f services/scheduler/Dockerfile -t auxin-scheduler .

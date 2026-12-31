@@ -15,6 +15,4 @@ messages:
   produces: [idea, review_result, lesson]
 permissions: {ibkr: read, knowledge_base: read}  # a tudásbázisba a runtime ír a strukturált kimenetből
 egress: []
-schedule:
-  - {name: daily-market-scan, cron: "0 9 * * 1-5"}  # Europe/Budapest
 limits: {max_concurrent_tasks: 2, max_turns: 80}

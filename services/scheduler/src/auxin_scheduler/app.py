@@ -3,11 +3,12 @@
   serve            run the scheduler (the container's normal mode)
   run-job <job>    run one job now and print its result (scan | risk | review | evaluate)
 
-09:00 scan -> Research (Market & Sentiment), 15:00 risk -> Risk (before the review: its alerts go into the review
-requests, its forced reductions are placed with the review's pending orders), 15:30 review -> Portfolio Manager,
-21:00 evaluate: closed positions ->
-decision_outcome (decision log) -> Research -> lesson. Monday to Friday, no exchange holiday calendar (6.5, 3.a);
-one instance per job, a missed run is not made up.
+Jobs, with their default times: 09:00 scan -> Research (Market & Sentiment), 15:00 risk -> Risk (before the review:
+its alerts go into the review requests, its forced reductions are placed with the review's pending orders), 15:30
+review -> Portfolio Manager, 21:00 evaluate: closed positions -> decision_outcome (decision log) -> Research ->
+lesson. The human changes the times, days and on/off on the dashboard; `serve` reads them from the knowledge
+service every few seconds (auxin_schemas.schedule). No exchange holiday calendar (6.5, 3.a); one instance per job,
+a missed run is not made up.
 """
 import argparse
 import asyncio
@@ -23,15 +24,16 @@ from auxin_a2a import tracing
 from auxin_a2a.client import new_trace_id, send, task_summary
 from auxin_schemas.knowledge import DecisionKind, DecisionRecord
 from auxin_schemas.metadata import MessageType
+from auxin_schemas.schedule import TIMEZONE, Job, JobSchedule, effective_schedule
 
-from auxin_runtime.knowledge import record_decision
+from auxin_runtime.knowledge import get_schedules, record_decision
 from auxin_scheduler.evaluator import new_outcomes, outcome_id
 
 log = logging.getLogger("auxin.scheduler")
 
 NAME = "scheduler"
-TIMEZONE = "Europe/Budapest"
 MISFIRE_GRACE_S = 300
+SYNC_INTERVAL_S = 15
 
 
 async def _send(recipient: str, type: MessageType, subject: str, payload: dict, flow_id: str, trace_id: str) -> dict:
@@ -74,33 +76,51 @@ async def evaluate() -> dict:
     return {"closed_positions": results}
 
 
-JOBS = {
-    "scan": (scan, {"hour": 9, "minute": 0}),
-    "risk": (risk, {"hour": 15, "minute": 0}),
-    "review": (review, {"hour": 15, "minute": 30}),
-    "evaluate": (evaluate, {"hour": 21, "minute": 0}),
-}
+JOBS = {Job.SCAN: scan, Job.RISK: risk, Job.REVIEW: review, Job.EVALUATE: evaluate}
 
 
 async def _logged(name: str) -> None:
     log.info(json.dumps({"event": "job_started", "job": name}))
     try:
-        result = await JOBS[name][0]()
+        result = await JOBS[name]()
         log.info(json.dumps({"event": "job_finished", "job": name, "result": result}, default=str))
     except Exception as exc:  # a failed job is logged; the next run is the next scheduled time, no retry
         log.exception("job failed")
         log.info(json.dumps({"event": "job_failed", "job": name, "error": f"{type(exc).__name__}: {exc}"}))
 
 
+def apply_schedule(scheduler: AsyncIOScheduler, applied: dict[Job, JobSchedule],
+                   schedules: dict[Job, JobSchedule]) -> list[Job]:
+    """Brings the scheduler in line with `schedules` and returns the changed jobs. Unchanged jobs are not touched:
+    re-adding one computes its next run from now, which could skip a run that is just due."""
+    changed = [job for job, schedule in schedules.items() if applied.get(job) != schedule]
+    for job in changed:
+        schedule = schedules[job]
+        if schedule.enabled:
+            trigger = CronTrigger(day_of_week=",".join(schedule.days), hour=schedule.at.hour,
+                                  minute=schedule.at.minute, timezone=TIMEZONE)
+            scheduler.add_job(_logged, trigger, args=[job], id=job, replace_existing=True, max_instances=1,
+                              coalesce=True, misfire_grace_time=MISFIRE_GRACE_S)
+        elif scheduler.get_job(job):
+            scheduler.remove_job(job)
+        applied[job] = schedule
+    return changed
+
+
 async def _serve() -> None:
-    scheduler = AsyncIOScheduler(timezone=TIMEZONE)
-    for name, (_, at) in JOBS.items():
-        scheduler.add_job(_logged, CronTrigger(day_of_week="mon-fri", timezone=TIMEZONE, **at), args=[name],
-                          id=name, max_instances=1, coalesce=True, misfire_grace_time=MISFIRE_GRACE_S)
+    scheduler, applied = AsyncIOScheduler(timezone=TIMEZONE), {}
     scheduler.start()
-    for job in scheduler.get_jobs():
-        log.info(json.dumps({"event": "job_scheduled", "job": job.id, "next_run": job.next_run_time}, default=str))
-    await asyncio.Event().wait()
+    while True:
+        # Until the first successful read nothing is scheduled: a job the human switched off must not run at its
+        # default. After that a failed read keeps the last schedule.
+        try:
+            for name in apply_schedule(scheduler, applied, effective_schedule(await get_schedules())):
+                job = scheduler.get_job(name)
+                log.info(json.dumps({"event": "job_scheduled" if job else "job_disabled", "job": name,
+                                     "next_run": job and job.next_run_time}, default=str))
+        except Exception as exc:
+            log.warning(json.dumps({"event": "schedule_read_failed", "error": f"{type(exc).__name__}: {exc}"}))
+        await asyncio.sleep(SYNC_INTERVAL_S)
 
 
 def main() -> int:
@@ -115,6 +135,6 @@ def main() -> int:
     if args.command == "serve":
         asyncio.run(_serve())
         return 0
-    result = asyncio.run(JOBS[args.job][0]())
+    result = asyncio.run(JOBS[args.job]())
     print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
     return 0
