@@ -9,11 +9,13 @@
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1f21; --muted: #6b7075; --line: #e3e3df;
     --accent: #2f6f4f; --bad: #b3261e; --warn: #9a6700; --good: #2f6f4f;
     --s1: #2a78d6; --s2: #eb6834;  /* chart series: dataviz reference palette slots 1-2 */
+    --neg: #ec4647; --mid: #efefef;  /* diverging scale: --s1 (plus) <-> --neg (minus), neutral midpoint */
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151718; --panel: #1d2022; --text: #e6e6e3; --muted: #9aa0a6; --line: #2e3235;
-            --accent: #7cc49b; --bad: #f28b82; --warn: #e3b341; --good: #7cc49b; --s1: #3987e5; --s2: #d95926; }
+            --accent: #7cc49b; --bad: #f28b82; --warn: #e3b341; --good: #7cc49b; --s1: #3987e5; --s2: #d95926;
+            --neg: #eb6263; --mid: #383838; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); }
@@ -126,6 +128,19 @@
   .graph .link { fill: none; stroke: var(--muted); opacity: .35; } .graph .link.good { stroke: var(--good); }
   .graph .link.warn { stroke: var(--warn); } .graph .link:hover { opacity: .6; }
   .graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .graph .node circle.badge { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
+  .graph text.badge-n { fill: var(--panel); font-size: 10px; font-weight: 700; }
+  .graph .learn-lane { fill: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+  .graph .learn { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+  .lcard { height: 100%; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+           border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 12px; line-height: 1.35; color: var(--text); }
+  .lcard.agent-lesson { border-left-color: var(--s1); } .lcard.off { opacity: .5; border-left-style: dashed; }
+  .lcard:hover { border-color: var(--accent); }
+  .lcard .h { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lcard .t { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .fb { border-left: 4px solid var(--accent); background: var(--bg); border-radius: 4px; padding: 6px 10px; margin: 6px 0; }
+  .fb.applied { border-left-color: var(--muted); } .fb.off { opacity: .6; border-left-style: dashed; }
+  .fb .meta { margin-bottom: 2px; } .fb .txt { white-space: pre-wrap; word-break: break-word; }
   .graph .dim { opacity: .12; } .graph .node, .graph .edge { transition: opacity .3s; }
   .graph-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
   #ev-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 14px; margin-bottom: 12px; }
@@ -185,6 +200,20 @@
               padding: 0 3px; border-radius: 3px; }
   .doc table { font-size: 12px; margin: 6px 0; } .doc ul, .doc ol { padding-left: 20px; margin: 6px 0; }
   td.c { text-align: center; }
+  .card .s { color: var(--muted); font-size: 12px; }
+  .pr, .dv { display: grid; grid-template-columns: minmax(70px, 22%) 1fr; gap: 8px; align-items: center; font-size: 12px; }
+  .pr { margin: 7px 0; } .dv { margin: 4px 0; }
+  .pr > span:first-child, .dv > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pr .l { display: flex; align-items: center; gap: 6px; height: 12px; margin: 2px 0; }
+  .pr .l i { height: 10px; border-radius: 0 4px 4px 0; flex: none; }
+  .dv .t { position: relative; height: 18px; font-variant-numeric: tabular-nums; } .dv .t i { position: absolute; top: 3px; height: 12px; min-width: 1px; }
+  .dv .t span { position: absolute; top: 0; white-space: nowrap; }
+  .dv .t u { position: absolute; top: -3px; bottom: -3px; border-left: 1px solid var(--muted); }
+  .heat { width: auto; } .heat th { padding: 4px 6px; border: none; vertical-align: middle; }
+  .heat td { text-align: center; font-size: 12px; padding: 6px 8px; border: 2px solid var(--panel); font-variant-numeric: tabular-nums; }
+  .heat td.hi { outline: 2px solid var(--warn); outline-offset: -2px; }
+  .ptools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 20px 0 8px; } .ptools h2 { margin: 0; }
+  #pos-table th { white-space: normal; vertical-align: bottom; }
 </style>
 </head>
 <body>
@@ -196,6 +225,7 @@
     <button data-tab="risk">Risk</button>
     <button data-tab="portfolio">Portfólió</button>
     <button data-tab="ideas">Ötletek</button>
+    <button data-tab="outcomes">Tanulságok</button>
     <button data-tab="flows">Folyamatok</button>
     <button data-tab="decisions">Döntési napló</button>
     <button data-tab="agents">Agentek</button>
@@ -240,6 +270,22 @@
     <div class="actions">
       <button type="button" class="small" id="rev-cancel">Mégse</button>
       <button type="submit" class="small primary" id="rev-send">Küldés a PM-nek</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="fb-dlg">
+  <form method="dialog" id="fb-form">
+    <h2 id="fb-title">Visszajelzés</h2>
+    <p class="muted" style="margin:0">Mit csináljon másként legközelebb? Az ágens a következő <b id="fb-task"></b> feladatától minden alkalommal megkapja, és követnie kell. A kódban futó szabályokat (limitek, 15% hozampotenciál, Risk-vétó) nem írja felül.</p>
+    <div class="fb applied"><div class="meta muted" id="fb-src"></div><div class="txt" id="fb-sum"></div></div>
+    <label>Tanulság, javítás
+      <textarea name="text" required rows="5" maxlength="2000" placeholder="pl. Ciklikus papírnál ne a következő negyedéves EPS-re építs célárat; nézd meg az előző két ciklus mélypontját is."></textarea></label>
+    <label id="fb-scope-l">Mire vonatkozzon?
+      <select name="scope"></select></label>
+    <div class="msg" id="fb-msg"></div>
+    <div class="actions">
+      <button type="button" class="small" id="fb-cancel">Mégse</button>
+      <button type="submit" class="small primary" id="fb-send">Mentés, azonnal él</button>
     </div>
   </form>
 </dialog>
@@ -308,9 +354,42 @@ function evHtml(e) {
   return `<div class="ev"><div class="meta">${time(e.created_at)} · <span class="tag ${kindCls(e.kind)}">${esc(KIND_LABEL[e.kind] || e.kind)}</span>
       ${e.phase === "utókövetés" ? '<span class="tag">utókövetés</span>' : ""} ${esc(e.agent)}
       ${e.trace_id ? `· <a class="mono" href="#flow/${esc(e.trace_id)}">${short(e.trace_id)}</a>` : ""}</div>
-    <div>${esc(e.summary)}</div>${facts(e)}${extra.join("")}
+    <div>${esc(e.summary)}</div>${facts(e)}${extra.join("")}${feedbackHtml(e)}
     <details><summary class="muted">JSON</summary><pre>${esc(JSON.stringify({payload: e.payload, snapshot: e.snapshot}, null, 2))}</pre></details></div>`;
 }
+
+// The human's feedback: on which step it was written, whom it teaches, and which later tasks got it.
+const TASK_LABEL = {scan_trigger: "ötletgenerálás", idea: "ötletbírálat", review_request: "pozíció-review", decision_outcome: "tanulságírás"};
+const fbSteps = {};  // the steps shown on the page that can get feedback, by id: what the dialog needs
+const fbScope = f => f.scope === "instrument" ? `csak ${f.symbol || f.conid}` : "minden ilyen feladat";
+const fbItem = (f, cls = "") => `<div class="fb ${cls}${f.active ? "" : " off"}"><div class="meta muted"><b>CEO (human)</b> → ${esc(posName(f.agent))} ·
+    ${esc(TASK_LABEL[f.task_type] || f.task_type)} · ${esc(fbScope(f))} · ${time(f.created_at)}${f.active ? "" : " · <b>kikapcsolva</b>"}</div>
+  <div class="txt">${esc(f.text)}</div></div>`;
+function feedbackHtml(e, isTask) {
+  if (!e.feedback_target) return "";
+  const id = isTask ? e.task_id : e.id;
+  fbSteps[id] = {...e, isTask};
+  const applied = e.applied || [], given = e.feedback || [];
+  return (applied.length ? `<details><summary class="muted">Ehhez a lépéshez ${applied.length} korábbi visszajelzést kapott meg az ágens</summary>${
+      applied.map(f => fbItem(f, "applied")).join("")}</details>` : "") +
+    (given.length ? `<div style="margin-top:8px"><b>Tanulság ebből a lépésből</b>${given.map(f => fbItem(f)).join("")}</div>` : "") +
+    `<p style="margin:8px 0"><button class="small" data-fb="${esc(id)}">✎ Visszajelzés: ${esc(posName(e.feedback_target.agent))}</button></p>`;
+}
+const fbToggle = f => `<button class="small" data-fb-toggle="${esc(f.id)}" data-active="${f.active ? 1 : ""}">${f.active ? "Kikapcsolás" : "Bekapcsolás"}</button>`;
+const fbStep = f => {
+  const label = `${f.symbol ? `${f.symbol} · ` : ""}${KIND_LABEL[f.source_kind] || TASK_LABEL[f.source_kind] || f.source_kind}`;
+  const to = f.idea_id ? `idea/${f.idea_id}` : f.trace_id ? `flow/${f.trace_id}` : "";
+  return to ? `<a href="#${esc(to)}">${esc(label)}</a>` : esc(label);
+};
+const fbTable = items => table([
+  {h: "Miből (lépés)", f: f => `${fbStep(f)}<div class="muted" style="font-size:12px">${time(f.created_at)}</div>`},
+  {h: "Tanulság", f: f => `<span class="${f.active ? "" : "muted"}" style="white-space:pre-wrap">${esc(f.text)}</span>`},
+  {h: "Kinek, mire", f: f => `<b>${esc(posName(f.agent))}</b> · ${esc(TASK_LABEL[f.task_type] || f.task_type)}<div class="muted" style="font-size:12px">${esc(fbScope(f))}</div>`},
+  {h: "Hol kapta meg", f: f => f.uses ? `<details><summary>${f.uses} feladat</summary>${f.recent.map(u =>
+      `<div style="font-size:12px">${u.trace_id ? `<a href="#flow/${esc(u.trace_id)}">${esc(u.subject)}</a>` : esc(u.subject || "?")} <span class="muted">${time(u.at)}</span></div>`).join("")}</details>`
+    : `<span class="muted">még egyik sem</span>`},
+  {h: "", f: f => `<span class="tag ${f.active ? "good" : ""}">${f.active ? "él" : "kikapcsolva"}</span> ${fbToggle(f)}`},
+], items);
 
 const FUNNEL = [
   ["gen", 0, "Generált ötlet", ""],
@@ -378,17 +457,31 @@ function funnelSvg(all, active) {
 
 const ROLE_ORDER = ["Kézi", "Market & Sentiment", "Research", "Portfolio Manager", "Szabálykapu", "Risk", "Execution", "Kiértékelő"];
 
-function ideaGraphSvg(ev, sel, upto) {
+// The steps in role lanes, one column per step; below them the "Tanulságok" lane: under each step what was learned from
+// it (the human's feedback on it, and the text of Research's own lesson). A numbered dot on a step: how many earlier
+// feedbacks the agent got for it, i.e. where the loop closes. `learnLane`: draw the lane even when it is empty.
+function ideaGraphSvg(ev, sel, upto, learnLane = false) {
   const lanes = ROLE_ORDER.filter(r => ev.some(e => e.role === r));
-  const LW = 150, SX = 118, LH = 66, top = 26;
-  const W = LW + ev.length * SX + 10, H = top + lanes.length * LH + 8;
-  const X = i => LW + i * SX + SX / 2, Y = e => top + lanes.indexOf(e.role) * LH + LH / 2;
+  const LW = 150, LH = 66, CW = 200, CH = 92, GAP = 8, top = 26;
+  const cards = ev.map(e => [
+    ...(e.kind === "lesson" ? [{cls: "agent-lesson", head: `${e.role} tanulsága`, text: e.summary}] : []),
+    ...(e.feedback || []).map(f => ({cls: f.active ? "" : "off", text: f.text,
+      head: `CEO → ${f.agent === "portfolio-manager" ? "PM" : posName(f.agent)} · ${fbScope(f)}${f.active ? "" : " · kikapcsolva"}`}))]);
+  const most = Math.max(...cards.map(c => c.length)), learn = most > 0 || learnLane;
+  const colW = cards.map(c => c.length ? CW + 12 : 118), left = [LW];
+  colW.forEach((w, i) => left.push(left[i] + w));
+  const laneH = top + lanes.length * LH, learnH = !learn ? 0 : most ? 16 + most * (CH + GAP) : 48;
+  const W = Math.max(left[ev.length] + 10, learn ? 640 : 0), H = laneH + learnH + 8;
+  const X = i => left[i] + colW[i] / 2, Y = e => top + lanes.indexOf(e.role) * LH + LH / 2;
   let svg = lanes.map((l, k) => `<rect class="lane${k % 2 ? " alt" : ""}" x="0" y="${top + k * LH}" width="${W}" height="${LH}"></rect>
     <text x="10" y="${top + k * LH + LH / 2 + 4}" font-weight="600">${esc(l)}</text>`).join("");
+  if (learn) svg += `<rect class="learn-lane" x="0" y="${laneH}" width="${W}" height="${learnH}"></rect>
+    <text x="10" y="${laneH + 26}" font-weight="600">Tanulságok</text><text class="muted" x="10" y="${laneH + 41}" font-size="11">mit vonunk le belőle</text>
+    ${most ? "" : `<text class="muted" x="${LW + 8}" y="${laneH + 28}">Még nincs tanulság. Válassz egy lépést, és alatta: ✎ Visszajelzés.</text>`}`;
   const follow = ev.findIndex(e => e.phase === "utókövetés");
   if (follow > 0) {
-    const x = LW + follow * SX;
-    svg += `<line x1="${x}" y1="${top - 6}" x2="${x}" y2="${H}" stroke="currentColor" class="muted" stroke-dasharray="4 4" opacity=".5"></line>
+    const x = left[follow];
+    svg += `<line x1="${x}" y1="${top - 6}" x2="${x}" y2="${laneH}" stroke="currentColor" class="muted" stroke-dasharray="4 4" opacity=".5"></line>
       <text class="muted" x="${x + 6}" y="${top - 10}">utókövetés →</text>`;
   }
   svg += `<text class="muted" x="${LW + 4}" y="${top - 10}">ötlet útja →</text>`;
@@ -398,18 +491,29 @@ function ideaGraphSvg(ev, sel, upto) {
     svg += `<path class="edge${i > upto ? " dim" : ""}" marker-end="url(#arr)" d="M${x1 + 18},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 20},${y2}"
       ${e.phase !== ev[i - 1].phase ? 'stroke-dasharray="4 4"' : ""}></path>`;
   });
+  cards.forEach((list, i) => {
+    if (!list.length) return;
+    const dim = i > upto ? " dim" : "";
+    svg += `<path class="learn${dim}" marker-end="url(#arr-l)" d="M${X(i)},${Y(ev[i]) + 36} V${laneH + 12}"></path>` + list.map((c, k) =>
+      `<foreignObject class="${dim}" data-ev="${i}" x="${X(i) - CW / 2}" y="${laneH + 14 + k * (CH + GAP)}" width="${CW}" height="${CH}">
+        <div class="lcard ${c.cls}" title="${esc(c.text)}"><div class="h">${esc(c.head)}</div><div class="t">${esc(c.text)}</div></div></foreignObject>`).join("");
+  });
   ev.forEach((e, i) => {
     const cls = /reject/.test(e.kind) ? "warn" : /fill|gate_pass|order_submitted/.test(e.kind) || (e.kind === "order") ? "good" : "";
-    const label = KIND_LABEL[e.kind] || e.kind;
+    const label = KIND_LABEL[e.kind] || e.kind, got = e.applied?.length || 0;
     svg += `<g class="node ${cls}${i === sel ? " sel" : ""}${i > upto ? " dim" : ""}" data-ev="${i}">
-      <title>${esc(time(e.created_at))} · ${esc(e.role)}: ${esc(e.summary.slice(0, 240))}</title>
+      <title>${esc(time(e.created_at))} · ${esc(e.role)}: ${esc(e.summary.slice(0, 240))}${got ? `\n${got} korábbi visszajelzést kapott meg hozzá` : ""}</title>
       <circle cx="${X(i)}" cy="${Y(e)}" r="16"></circle>
       <text x="${X(i)}" y="${Y(e) + 4}" text-anchor="middle" font-weight="600">${i + 1}</text>
+      ${got ? `<circle class="badge" cx="${X(i) + 15}" cy="${Y(e) - 13}" r="8"></circle>
+        <text class="badge-n" x="${X(i) + 15}" y="${Y(e) - 9.5}" text-anchor="middle">${got}</text>` : ""}
       <text x="${X(i)}" y="${Y(e) + 30}" text-anchor="middle">${esc(label.length > 20 ? label.slice(0, 19) + "…" : label)}</text></g>`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Az ötlet útja szerepkörök között">
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Az ötlet útja szerepkörök között, alatta a tanulságok">
     <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="currentColor" class="muted" opacity=".6"></path></marker></defs>${svg}</svg>`;
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor" class="muted" opacity=".6"></path></marker>
+      <marker id="arr-l" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"></path></marker></defs>${svg}</svg>`;
 }
 
 const jaegerLink = url => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Jaeger</a>`
@@ -591,6 +695,55 @@ async function sendReview(ev) {
   } finally { $revSend.disabled = false; }
 }
 
+const $fbDlg = document.getElementById("fb-dlg"), $fbForm = document.getElementById("fb-form"),
+  $fbMsg = document.getElementById("fb-msg"), $fbSend = document.getElementById("fb-send");
+let fbStepId = null, keepStep = null;  // the step the dialog is about; the step the idea view selects after a save
+
+function openFeedback(id) {
+  const e = fbSteps[id], t = e.feedback_target;
+  fbStepId = id;
+  $fbForm.reset();
+  $fbMsg.textContent = "";
+  document.getElementById("fb-title").textContent = `Visszajelzés: ${posName(t.agent)}`;
+  document.getElementById("fb-task").textContent = TASK_LABEL[t.task_type] || t.task_type;
+  document.getElementById("fb-src").textContent = e.isTask ? "a teljes ötletgenerálás"
+    : `${e.symbol ? `${e.symbol} · ` : ""}${KIND_LABEL[e.kind] || e.kind} · ${time(e.created_at)}`;
+  const sum = e.summary || e.subject || "";
+  document.getElementById("fb-sum").textContent = sum.length > 300 ? sum.slice(0, 300) + "…" : sum;
+  $fbForm.elements.scope.innerHTML = `<option value="all">minden ${esc(TASK_LABEL[t.task_type] || t.task_type)} feladatra</option>` +
+    (!e.isTask && e.symbol ? `<option value="instrument">csak erre a papírra (${esc(e.symbol)})</option>` : "");
+  $fbDlg.showModal();
+}
+
+async function sendFeedback(ev) {
+  ev.preventDefault();
+  const f = new FormData($fbForm), e = fbSteps[fbStepId];
+  $fbSend.disabled = true;
+  try {
+    const r = await fetch("/api/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({[e.isTask ? "task_id" : "source_id"]: fbStepId, text: f.get("text").trim(), scope: f.get("scope")})});
+    const d = (await r.json().catch(() => ({}))).detail || {};
+    if (r.ok) { $fbDlg.close(); keepStep = fbStepId; return reload(); }
+    $fbMsg.innerHTML = `<span class="bad">Nem mentettük el: ${esc(d.message || r.status)}</span>`;
+  } catch (err) {
+    $fbMsg.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+  } finally { $fbSend.disabled = false; }
+}
+
+async function toggleFeedback(btn) {
+  btn.disabled = true;
+  const r = await fetch(`/api/feedback/${btn.dataset.fbToggle}/active`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({active: !btn.dataset.active})}).catch(() => null);
+  if (!r?.ok) { btn.disabled = false; return alert("Nem sikerült átkapcsolni a visszajelzést."); }
+  reload();
+}
+
+async function reload() {  // the same view with fresh data, where the reader was
+  const y = scrollY;
+  await render();
+  scrollTo(0, y);
+}
+
 let liveTimer = null;
 
 async function api(path) {
@@ -689,7 +842,7 @@ function ceoCard(o) {
     <h3>Döntési jogai</h3>${rights.map(r => { const [label, cls] = RIGHT[r.rights.human] || [r.rights.human, ""];
       return `<div class="right"><span>${esc(r.name)}</span><span class="tag ${cls}">${label}</span></div>`; }).join("")}
     <h3>Beavatkozás a dashboardon (csak demo számla)</h3>
-    <div><span class="tag">▶ Ötletgenerálás</span><span class="tag">＋ Saját ötlet</span><span class="tag">🔍 Review</span><span class="tag">Kézi döntés: REDUCE / CLOSE</span></div>
+    <div><span class="tag">▶ Ötletgenerálás</span><span class="tag">＋ Saját ötlet</span><span class="tag">🔍 Review</span><span class="tag">Kézi döntés: REDUCE / CLOSE</span><span class="tag">✎ Visszajelzés egy ágens lépésére</span></div>
     <p class="muted" style="font-size:12px;margin:6px 0">Megbízást egyenként nem hagy jóvá (tech demo, paper számla; élő számlánál kötelező lesz).
       A naplóban a kézi lépések „Kézi” szereppel szerepelnek.</p></div>`;
 }
@@ -697,7 +850,7 @@ function ceoCard(o) {
 // The selected position's working basis: what it runs on, in the order it uses it. LLM agent: the role prompt,
 // then each skill (SKILL.md: when to use it in the summary, the full procedure inside), then the task prompts.
 // Deterministic agent: its PROCEDURE.md, the rules its code enforces.
-function howItWorks(p) {
+function howItWorks(p, feedback) {
   const d = p.descriptor, llm = d.kind !== "deterministic";
   const item = (n, title, desc, body, open) => `<details class="how"${open ? " open" : ""}><summary><span class="n">${n}</span>
     <b>${title}</b><span class="d">${esc(desc)}</span></summary><div class="doc">${md(body)}</div></details>`;
@@ -717,7 +870,9 @@ function howItWorks(p) {
       ? `Az agent a szerep-promptot mindig megkapja; a skilleket a Claude Agent SDK tölti be, a leírásuk alapján választ közülük. Kattints egy sorra a teljes szövegért.`
       : `Nem AI: a lépéseit és ellenőrzéseit kód hajtja végre, mindig ugyanúgy.`}
       Forrás: <span class="mono">${esc(p.agent)}/</span></p>
-    ${parts.join("")}</div>`;
+    ${parts.join("")}
+    ${llm ? `<h3>Visszajelzések a CEO-tól (human) – az élőket minden érintett feladatához megkapja</h3>
+      ${feedback.length ? fbTable(feedback) : none("Még nincs. Az Ötletek vagy a Folyamatok nézetben egy lépésnél: ✎ Visszajelzés.")}` : ""}</div>`;
 }
 
 function positionCard(p) {
@@ -872,10 +1027,9 @@ function bucketHtml(m, r) {
     ${num(r.bucket_validation.lookback_days, 0)} napban vett és besorolt (a lezártakra is). Kevés papírnál tájékoztató jellegű.</p>`;
   if (!v) return intro + none("Ebben a mérésben még nincs bucket-ellenőrzés.");
   if (!v.items.length) return intro + none("Még nincs besorolt vétel a naplóban.");
-  const names = {1: "stabil", 2: "mérsékelt", 3: "növekedési", 4: "spekulatív"};
   return intro + `<div class="ag-grid"><div class="ag"><h2>Bucketenként
       <span class="tag ${v.consistent ? "good" : "warn"}">${v.consistent ? "✓ a sorrend rendben" : "⚠ fordított sorrend"}</span></h2>
-    ${table([{h: "Bucket", f: b => `${b.bucket} · ${esc(names[b.bucket] || "")}`}, {h: "Papír", num: 1, f: b => b.n},
+    ${table([{h: "Bucket", f: b => `${b.bucket} · ${esc(BUCKET_NAMES[b.bucket] || "")}`}, {h: "Papír", num: 1, f: b => b.n},
       {h: "Volatilitás % átlag", num: 1, f: b => num(b.vol_mean, 1)}, {h: "min–max", num: 1, f: b => `${num(b.vol_min, 0)}–${num(b.vol_max, 0)}`},
       {h: "Béta átlag", num: 1, f: b => num(b.beta_mean)}], v.buckets)}
     ${v.consistent ? "" : none(`Fordított sorrend: ${v.inversions.map(([a, b]) => `a(z) ${b}. bucket átlagos volatilitása kisebb, mint a(z) ${a}.-é`).join("; ")}.`)}</div>
@@ -883,9 +1037,115 @@ function bucketHtml(m, r) {
       {h: "Bucket", num: 1, f: i => i.bucket}, {h: "Volatilitás %", num: 1, f: i => num(i.vol_pct, 1)}, {h: "Béta", num: 1, f: i => num(i.beta)}], v.items)}</div></div>`;
 }
 
+// --- Portfólió tab: statistics (display only, no limit of their own) ---
+const BUCKET_NAMES = {1: "stabil", 2: "mérsékelt", 3: "növekedési", 4: "spekulatív"};
+const POS_VIEWS = {base: "Alap", stats: "Statisztika", entry: "Bekerülés"};
+let posView = "base";  // kept across refreshes
+const minus = t => t.replace(/^-/, "−");
+const signed = (v, d = 2) => v == null ? "–" : (Number(num(v, d).replace(/[^\d]/g, "")) && v > 0 ? "+" : "") + minus(num(v, d));
+const dash = (v, d = 2, unit = "") => v == null ? "–" : minus(num(v, d)) + unit;
+const colored = (v, d = 2, unit = "") => v == null ? "–" : `<span class="${signCls(v)}">${signed(v, d)}${unit}</span>`;
+const cards = items => `<div class="cards">${items.map(([k, v, sub, hint]) => `<div class="card"${hint ? ` title="${esc(hint)}"` : ""}>
+  <div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub || ""}</div></div>`).join("")}</div>`;
+const bucketTag = b => b ? `<span class="tag">${b} · ${esc(BUCKET_NAMES[b] || "")}</span>` : `<span class="muted">nincs besorolva</span>`;
+const sum = xs => xs.reduce((a, b) => a + Number(b || 0), 0);
+const byRisk = (a, b) => (b.stats?.risk_share_pct ?? -1e9) - (a.stats?.risk_share_pct ?? -1e9) || b.weight_pct - a.weight_pct;
+
+// Capital share vs. share of the portfolio's variance, among the measured positions.
+function riskShareHtml(pos, st, hasRun) {
+  if (!pos.length) return none("Nincs nyitott pozíció.");
+  if (st.vol_pct == null) return none(hasRun ? "A kockázati részesedéshez a következő Risk-futás kell (munkanapokon 15:00, kézzel: make risk)." : "Még nincs Risk-mérés.");
+  const rows = pos.filter(x => x.stats?.risk_share_pct != null).sort(byRisk), base = sum(rows.map(x => x.market_value));
+  const cap = x => x.market_value / base * 100, hi = Math.max(...rows.flatMap(x => [cap(x), x.stats.risk_share_pct]));
+  const bar = (v, color) => `<div class="l"><i style="width:${Math.max(0, v) / hi * 82}%;background:var(--${color})"></i><span>${dash(v, 1, "%")}</span></div>`;
+  const t = rows[0];
+  return `<p class="muted" style="margin:0 0 8px;font-size:12px">A legtöbb kockázatot a(z) ${esc(t.symbol)} adja: a befektetett tőke ${num(cap(t), 0)}%-a, a portfólió varianciájának ${num(t.stats.risk_share_pct, 0)}%-a.</p>
+    ${rows.map(x => `<div class="pr"><span title="${esc(x.symbol)}">${esc(x.symbol)}</span><div>${bar(cap(x), "s1")}${bar(x.stats.risk_share_pct, "s2")}</div></div>`).join("")}
+    <div class="legend"><span><i style="background:var(--s1)"></i>részesedés a befektetett tőkéből</span><span><i style="background:var(--s2)"></i>részesedés a kockázatból (variancia)</span></div>`;
+}
+
+// Contribution to the total P&L since entry, in % of NAV: diverging bars around zero.
+function contributionHtml(pos, at, pc, top) {
+  const items = pos.map(x => [x.symbol, pc(x.contribution)]);
+  if (at.closed) items.push(["Lezárt pozíciók", pc(at.closed)]);
+  items.sort((a, b) => b[1] - a[1]);
+  const lo = Math.max(0, -Math.min(...items.map(x => x[1]))), hi = Math.max(0, ...items.map(x => x[1])), k = 68 / (lo + hi || 1), zero = 16 + lo * k;
+  return `<p class="muted" style="margin:0 0 8px;font-size:12px">Hozzájárulás a bekerülés óta, a mai NAV százalékában.
+      ${at.top ? `${esc(top)} nélkül az összes P&L ${signed(pc(at.top.total_without))}% lenne ${signed(pc(at.total))}% helyett.` : ""}</p>
+    ${items.map(([name, v]) => {
+      const w = Math.abs(v) * k, left = v < 0 ? zero - w : zero;
+      return `<div class="dv"><span title="${esc(name)}">${esc(name)}</span><div class="t"><u style="left:${zero}%"></u>
+        <i style="left:${left}%;width:${w}%;background:var(--${v < 0 ? "neg" : "s1"});border-radius:${v < 0 ? "4px 0 0 4px" : "0 4px 4px 0"}"></i>
+        <span style="${v < 0 ? `right:calc(${100 - left}% + 6px)` : `left:calc(${left + w}% + 6px)`}">${signed(v)}</span></div></div>`;
+    }).join("")}`;
+}
+
+function industryHtml(pos) {
+  const groups = {};
+  for (const x of pos) (groups[x.etf ? "ETF (diverzifikált)" : x.industry || "ismeretlen"] ??= []).push(x);
+  const rows = Object.entries(groups).map(([name, xs]) => ({name, w: sum(xs.map(x => x.weight_pct)), c: sum(xs.map(x => x.contribution_pct)),
+    r: xs.some(x => x.stats?.risk_share_pct != null) ? sum(xs.map(x => x.stats?.risk_share_pct)) : null})).sort((a, b) => b.w - a.w);
+  return table([{h: "Iparág (IBKR)", f: x => esc(x.name)}, {h: "Súly % NAV", num: 1, f: x => num(x.w, 1)}, {h: "Kockázat %", num: 1, f: x => dash(x.r, 1)},
+    {h: "Hozam-hozzájárulás % NAV", num: 1, f: x => colored(x.c)}], rows);
+}
+
+function bucketUsageHtml(pos, buckets) {
+  const loose = pos.filter(x => !x.risk_bucket);
+  return Object.entries(buckets).map(([b, cfg]) => {
+    const xs = pos.filter(x => String(x.risk_bucket) === b), vols = xs.map(x => x.stats?.vol_pct).filter(v => v != null);
+    const risk = xs.some(x => x.stats?.risk_share_pct != null) ? sum(xs.map(x => x.stats?.risk_share_pct)) : null;
+    return `<div style="margin:0 0 12px">${limitBar(`${b} · ${cfg.name}`, sum(xs.map(x => x.weight_pct)), cfg.max_weight_pct)}
+      <div class="muted" style="font-size:12px">${xs.length ? `${xs.map(x => `${esc(x.symbol)} ${num(x.weight_pct, 1)}%`).join(" · ")}<br>
+        kockázat ${dash(risk, 1, "%")} · hozam ${colored(sum(xs.map(x => x.contribution_pct)), 2, "% NAV")} · átlagos szórás ${vols.length ? num(sum(vols) / vols.length, 1) + "%" : "–"}` : "nincs pozíció"}</div></div>`;
+  }).join("") + `<p class="muted" style="font-size:12px;margin:0">Nincs besorolva: ${loose.length ? loose.map(x => `${esc(x.symbol)} ${num(x.weight_pct, 1)}%`).join(" · ") : "0 pozíció"}.
+    A besorolás a PM ítélete a vételkor. <a href="#policy">Politika →</a></p>`;
+}
+
+function corrHtml(c, symOf, lim) {
+  const names = c.conids.map(symOf);
+  return `<table class="heat"><tr><th></th>${names.map(n => `<th scope="col">${esc(n)}</th>`).join("")}</tr>${c.matrix.map((row, i) =>
+    `<tr><th scope="row">${esc(names[i])}</th>${row.map((r, j) => i === j || r == null ? `<td class="muted">–</td>` :
+      `<td class="${r > lim.rho ? "hi" : ""}" title="${esc(names[i])} – ${esc(names[j])}: ${dash(r)}" style="background:color-mix(in srgb, var(--${r < 0 ? "neg" : "s1"}) ${Math.round(Math.abs(r) * 65)}%, var(--mid))">${dash(r)}</td>`).join("")}</tr>`).join("")}</table>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">${num(lim.window_days, 0)} nap napi hozamaiból. Keretezve: ${num(lim.rho, 1)} feletti pár (a Risk klaszterlimitje erre épül).</p>`;
+}
+
+// The positions in three views: the live table with its actions, the statistics, and the decision behind the purchase.
+function positionTable(p) {
+  const st = p.stats, idea = r => r.idea_id ? ` <a href="#idea/${esc(r.idea_id)}?step=proposal">ötlet</a>` : "";
+  const symbol = {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b> ${posView === "base" ? `<span class="muted mono">${esc(r.conid)}</span>` : ""}${posView === "entry" ? "" : idea(r)}`};
+  const bucket = {h: "Bucket", f: r => bucketTag(r.risk_bucket)}, weight = {h: "Súly % NAV", num: 1, f: r => num(r.weight_pct)};
+  const review = {h: "Utolsó review", f: r => r.last_review
+    ? `<span class="tag">${esc(r.last_review.recommendation)}</span> <span class="muted">${time(r.last_review.created_at)}</span>` : `<span class="muted">–</span>`};
+  if (posView === "stats") {
+    const days = r => r.entry?.bought_at ? Math.floor((Date.now() - new Date(r.entry.bought_at)) / 864e5) : null;
+    return table([symbol, bucket, weight,
+      {h: "Béta", num: 1, f: r => dash(r.stats?.beta)}, {h: "Béta-hozzájárulás", num: 1, f: r => dash(r.stats?.beta_contribution)},
+      {h: "Szórás % (éves)", num: 1, f: r => dash(r.stats?.vol_pct, 1)}, {h: "Kockázati részesedés %", num: 1, f: r => dash(r.stats?.risk_share_pct, 1)},
+      {h: "Kockázat / súly", num: 1, f: r => dash(r.stats?.risk_to_weight, 2, "×")}, {h: "Hozam %", num: 1, f: r => colored(r.return_pct, 1)},
+      {h: "Hozam-hozzájárulás % NAV", num: 1, f: r => colored(r.contribution_pct)},
+      {h: "Upside a célárig %", num: 1, f: r => dash(r.upside_left_pct, 1) + (r.upside_left_pct != null && r.upside_left_pct <= 0 ? ' <span class="tag">célár elérve</span>' : "")},
+      {h: "Tartás / horizont (nap)", num: 1, f: r => days(r) == null ? "–" : `${days(r)} / ${r.entry.horizon_weeks ? r.entry.horizon_weeks * 7 : "–"}`},
+    ], [...p.positions].sort(byRisk)) + (p.positions.length ? `<p class="muted" style="font-size:12px">Portfólió: béta ${dash(st.beta)}, szórás ${dash(st.vol_pct, 1, "%")},
+      hozam-hozzájárulás ${signed(sum(p.positions.map(x => x.contribution_pct)))}% NAV (a lezárt pozíciók nélkül).
+      Kockázat / súly: 1× fölött a papír több kockázatot ad, mint amennyi tőkét leköt. Célár, horizont: a PM vételi döntéséből.</p>` : "");
+  }
+  if (posView === "entry") return table([symbol, bucket,
+    {h: "Vétel", f: r => r.entry?.bought_at ? `<span style="white-space:nowrap">${esc(new Date(r.entry.bought_at).toLocaleDateString("hu-HU"))}</span>` : "–"}, {h: "Ötletgazda", f: r => esc(r.entry?.by || "–")},
+    {h: "Tézis", f: r => { const t = r.entry?.thesis; return t ? `<span title="${esc(t)}">${esc(t.length > 160 ? t.slice(0, 160) + "…" : t)}</span>` : `<span class="muted">nincs rögzített döntés</span>`; }},
+    {h: "Conviction", num: 1, f: r => r.entry?.conviction ? `${esc(r.entry.conviction)} / 5` : "–"}, {h: "Upside vételkor %", num: 1, f: r => dash(r.entry?.upside_pct, 1)},
+    {h: "Méretét kötő limit", f: r => r.entry?.binding_limit ? esc(RULE_LABEL[r.entry.binding_limit] || r.entry.binding_limit) : "–"}, review,
+    {h: "", f: r => r.idea_id ? `<a href="#idea/${esc(r.idea_id)}?step=proposal" style="white-space:nowrap">Ötlet és döntés →</a>` : ""}], p.positions);
+  return table([symbol, bucket,
+    {h: "Mennyiség", num: 1, f: r => num(r.quantity, 0)}, {h: "Átlagár", num: 1, f: r => num(r.avg_cost)}, {h: "Piaci ár", num: 1, f: r => num(r.market_price)},
+    {h: "Érték", num: 1, f: r => num(r.market_value, 0)}, weight,
+    {h: "Nem realizált P&L", num: 1, f: r => `<span class="${signCls(r.unrealized_pnl)}">${num(r.unrealized_pnl, 0)}</span>`}, review,
+    {h: "", f: r => `<button class="small" data-agent-review="${esc(r.conid)}">🔍 Review</button>
+      <button class="small" data-review="${esc(r.conid)}">Kézi döntés</button>`}], p.positions);
+}
+
 const views = {
   async org(selected) {
-    const o = await api("/api/org");
+    const [o, feedback] = await Promise.all([api("/api/org"), api("/api/feedback")]);
     const positions = o.units.flatMap(u => u.positions);
     const dr = o.decision_rights || {actors: [], decisions: []};
     const flows = {};
@@ -930,7 +1190,7 @@ const views = {
       $view.querySelectorAll(".ag.hl").forEach(c => c.classList.remove("hl"));
       document.getElementById(`pos-${id}`).classList.add("hl");
       const box = document.getElementById("pos-detail");
-      box.innerHTML = p ? howItWorks(p) : ceoCard(o).replace('id="pos-human"', "");
+      box.innerHTML = p ? howItWorks(p, feedback.filter(f => f.agent === p.id)) : ceoCard(o).replace('id="pos-human"', "");
       history.replaceState(null, "", `#org/${id}`);  // linkable, without a re-render
       if (scroll) box.scrollIntoView({behavior: "smooth", block: "start"});
     };
@@ -1149,39 +1409,54 @@ const views = {
 
   async portfolio() {
     const p = await api("/api/portfolio");
-    const a = p.account || {};
-    const cur = esc(a.currency || "");
-    let html = p.error ? `<div class="err">Broker nem elérhető: ${esc(p.error)}</div>` : "";
-    html += `<div class="cards">
-      ${[["NAV", a.net_liquidation], ["Cash", a.total_cash_value], ["Szabad keret", a.available_funds],
-         ["Pozíciók", p.positions.length, 0]].map(([k, v, d]) =>
-        `<div class="card"><div class="k">${k}</div><div class="v">${num(v, d ?? 0)} ${d === 0 ? "" : cur}</div></div>`).join("")}
-    </div>`;
-    html += table([
-      {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b> <span class="muted mono">${esc(r.conid)}</span>` +
-        (r.idea_id ? ` <a href="#idea/${esc(r.idea_id)}">ötlet</a>` : "")},
-      {h: "Mennyiség", num: 1, f: r => num(r.quantity, 0)},
-      {h: "Átlagár", num: 1, f: r => num(r.avg_cost)},
-      {h: "Piaci ár", num: 1, f: r => num(r.market_price)},
-      {h: "Érték", num: 1, f: r => num(r.market_value, 0)},
-      {h: "Súly %", num: 1, f: r => num(r.weight_pct)},
-      {h: "Nem realizált P&L", num: 1, f: r => `<span class="${signCls(r.unrealized_pnl)}">${num(r.unrealized_pnl, 0)}</span>`},
-      {h: "Utolsó review", f: r => r.last_review
-        ? `<span class="tag">${esc(r.last_review.recommendation)}</span> <span class="muted">${time(r.last_review.created_at)}</span>`
-        : `<span class="muted">–</span>`},
-      {h: "", f: r => `<button class="small" data-agent-review="${esc(r.conid)}">🔍 Review</button>
-        <button class="small" data-review="${esc(r.conid)}">Kézi döntés</button>`},
-    ], p.positions);
-    if (a.account) html += `<p class="muted">Számla: ${esc(a.account)}</p>`;
-    $view.innerHTML = html;
-    $view.querySelectorAll("[data-agent-review]").forEach(btn => btn.addEventListener("click", () => {
-      const pos = p.positions.find(x => String(x.conid) === btn.dataset.agentReview);
-      startPositionReview(pos.conid, pos.symbol);
-    }));
-    $view.querySelectorAll("[data-review]").forEach(btn => btn.addEventListener("click", () => {
-      const pos = p.positions.find(x => String(x.conid) === btn.dataset.review);
-      openReview(pos.conid, pos.symbol, pos.weight_pct);
-    }));
+    if (p.error) { $view.innerHTML = `<div class="err">Broker nem elérhető: ${esc(p.error)}</div>`; return; }
+    const a = p.account || {}, cur = esc(a.currency || ""), st = p.stats, at = p.attribution, lim = p.limits;
+    const nav = Number(a.net_liquidation) || 0, pos = p.positions, pc = v => nav ? v / nav * 100 : 0;
+    const symOf = conid => pos.find(x => Number(x.conid) === Number(conid))?.symbol;
+    const top = at.top && (symOf(at.top.conid) || "egy lezárt pozíció");
+    $view.innerHTML = cards([
+        ["NAV", num(nav, 0), cur],
+        ["Cash", nav ? `${num(pc(a.total_cash_value), 1)}%` : "–", `${num(a.total_cash_value, 0)} ${cur} · szabad keret ${num(a.available_funds, 0)}`],
+        ["Pozíciók", pos.length, st.effective_n ? `effektív: ${num(st.effective_n, 1)}` : "", "1 / Σ súly² a befektetett tőkére: ennyi egyforma súlyú pozíciónak felel meg"],
+        ["Összes P&L", signed(at.total, 0), `${signed(pc(at.total))}% NAV`, "nem realizált + realizált, jutalékkal, osztalék és kamat nélkül"],
+        ["Nem realizált", signed(at.unrealized, 0), cur],
+        ["Realizált", signed(at.realized, 0), `${cur}, lezárt és részeladás`]]) +
+      cards([
+        [`Béta (${esc(lim.benchmark)})`, dash(st.beta), st.beta == null ? "" : `limit ${num(lim.beta, 1)} · cash nélkül ${num(st.beta_invested)}`, "a pozíciók bétája NAV-súllyal; a cash bétája 0"],
+        ["Szórás, éves", dash(st.vol_pct, 1, "%"), st.benchmark_vol_pct ? `${esc(lim.benchmark)}: ${num(st.benchmark_vol_pct, 1)}%` : "", "a NAV napi hozamának évesített szórása az élő súlyokkal, a cash-t is beleértve"],
+        ["Piaci kockázat aránya", dash(st.market_share_pct, 0, "%"), "a többi egyedi kockázat", `R²: a variancia ennyi részét magyarázza a ${esc(lim.benchmark)} mozgása`],
+        ["Diverzifikációs hányados", dash(st.diversification_ratio), "1,0 = nincs diverzifikáció", "a pozíciók súlyozott átlagos szórása / a portfólió szórása"],
+        ["Effektív kockázati források", dash(st.effective_risk_sources, 1), `${pos.length - st.missing.length} mért pozícióból`, "1 / Σ kockázati részesedés²: ennyi egyforma kockázatú forrásnak felel meg"],
+        ["Top 1 nyerő részesedése", dash(at.top1_share_pct, 0, "%"), at.top ? `top 3: ${num(at.top3_share_pct, 0)}% a nyereségből` : "nincs nyereséges pozíció", "a nyereséges (nyitott és lezárt) papírok összes nyereségéből"]]) +
+      `<p class="muted" style="margin:-4px 0 12px;font-size:12px">Súly és P&L: élő (IBKR), osztalék és kamat nélkül. Béta, szórás, korreláció:
+        ${p.measured_at ? `a Risk utolsó mérése (${time(p.measured_at)}, ${num(lim.window_days, 0)} nap), az élő súlyokkal átszámolva` : "még nincs Risk-mérés"}.
+        VaR, ES, drawdown, stresszteszt: <a href="#risk">Risk fül →</a></p>` +
+      (p.measured_at && st.missing.length ? `<p class="warn" style="margin:0 0 12px">Nincs mérés: ${st.missing.map(c => esc(symOf(c))).join(", ")}
+        (a legutóbbi Risk-futás óta vett papír). A portfólió bétája, szórása és korrelációja nélküle értendő, a következő futásig (munkanapokon 15:00).</p>` : "") +
+      (at.unmatched.length ? `<p class="warn" style="margin:0 0 12px">A realizált P&L hiányos: ${at.unmatched.map(esc).join(", ")} eladásához nincs rögzített vétel a naplóban.</p>` : "") +
+      (pos.length || at.closed ? `<div class="ag-grid"><div class="ag"><h2>Honnan jön a kockázat?</h2>${riskShareHtml(pos, st, !!p.measured_at)}</div>
+        <div class="ag"><h2>Honnan jön a hozam?</h2>${contributionHtml(pos, at, pc, top)}</div></div>` : "") +
+      `<div class="ptools"><h2>Pozíciók</h2><span class="seg" id="pos-view">${Object.entries(POS_VIEWS).map(([k, v]) =>
+        `<button data-pv="${k}">${v}</button>`).join("")}</span></div><div id="pos-table"></div>` +
+      (pos.length ? `<div class="ag-grid" style="margin-top:16px"><div class="ag"><h2>Összetétel: iparág</h2>${industryHtml(pos)}</div>
+        <div class="ag"><h2>Kockázati bucketek a limithez mérve</h2>${bucketUsageHtml(pos, lim.buckets)}</div></div>` : "") +
+      (st.correlation && st.correlation.conids.length > 1 ? `<h2>Korrelációs mátrix</h2><div class="ag" style="overflow-x:auto">${corrHtml(st.correlation, symOf, lim)}</div>` : "") +
+      (a.account ? `<p class="muted">Számla: ${esc(a.account)}</p>` : "");
+
+    const draw = () => {
+      document.querySelectorAll("#pos-view button").forEach(b => b.classList.toggle("on", b.dataset.pv === posView));
+      document.getElementById("pos-table").innerHTML = positionTable(p);
+      $view.querySelectorAll("[data-agent-review]").forEach(btn => btn.addEventListener("click", () => {
+        const x = pos.find(x => String(x.conid) === btn.dataset.agentReview);
+        startPositionReview(x.conid, x.symbol);
+      }));
+      $view.querySelectorAll("[data-review]").forEach(btn => btn.addEventListener("click", () => {
+        const x = pos.find(x => String(x.conid) === btn.dataset.review);
+        openReview(x.conid, x.symbol, x.weight_pct);
+      }));
+    };
+    document.querySelectorAll("#pos-view button").forEach(b => b.addEventListener("click", () => { posView = b.dataset.pv; draw(); }));
+    draw();
   },
 
   async flows() {
@@ -1214,9 +1489,9 @@ const views = {
       {h: "Mi", f: e => e.type === "task"
         ? `${esc(e.t.type)}: ${esc(e.t.subject)} <span class="${stateCls(e.t.state)}">${esc(e.t.state)}</span>` +
           (e.t.tokens ? ` <span class="muted">· ${tokens(e.t.tokens)}</span>` : "") +
-          (e.t.status_message ? `<div class="muted">${esc(e.t.status_message)}</div>` : "")
+          (e.t.status_message ? `<div class="muted">${esc(e.t.status_message)}</div>` : "") + feedbackHtml(e.t, true)
         : `${e.d.symbol ? `<b>${esc(e.d.symbol)}</b> ` : ""}${esc(e.d.summary)}` +
-          (e.d.idea_id ? ` <a href="#idea/${esc(e.d.idea_id)}">ötlet →</a>` : "")},
+          (e.d.idea_id ? ` <a href="#idea/${esc(e.d.idea_id)}">ötlet →</a>` : "") + feedbackHtml(e.d)},
       {h: "Részletek", f: e => `<details><summary class="muted">JSON</summary><pre>${esc(JSON.stringify(
         e.type === "task" ? e.t.artifacts : {payload: e.d.payload, snapshot: e.d.snapshot}, null, 2))}</pre></details>`},
     ], events);
@@ -1260,6 +1535,7 @@ const views = {
           ? `<span class="${signCls(r.outcome.return_pct)}">${num(r.outcome.return_pct)}%</span> <span class="muted">${esc(r.outcome.holding_days)} nap</span>`
         : r.fill ? `${num(r.fill.filled_quantity, 0)} db @ ${num(r.fill.avg_price)}`
         : r.reason ? `<span class="muted">${esc(r.reason.length > 120 ? r.reason.slice(0, 120) + "…" : r.reason)}</span>` : ""},
+      {h: "Visszajelzés", num: 1, f: r => r.feedback_n ? `<span class="tag good" title="${r.feedback_n} emberi visszajelzés az ötlet lépéseire">✎ ${r.feedback_n}</span>` : ""},
       {h: "Utolsó lépés", f: r => time(r.last_event_at)},
     ], rows, true);
     bindRows(rows, r => go(`idea/${r.idea_id}`));
@@ -1283,7 +1559,10 @@ const views = {
       <p class="lede">${esc(i.summary)}</p>
       <div class="graph"><div class="graph-bar"><button class="small" id="g-play">▶ Lejátszás</button>
         <button class="small" id="g-prev">‹</button><button class="small" id="g-next">›</button>
-        <span class="muted">kattints egy lépésre a részletekért</span></div><div id="g-svg"></div></div>
+        <span class="muted">kattints egy lépésre a részletekért és a visszajelzéshez</span></div><div id="g-svg"></div>
+        <div class="legend" style="margin-top:8px"><span><i style="background:var(--accent)"></i>emberi visszajelzés</span>
+          <span><i style="background:var(--s1)"></i>a Research tanulsága a lezárt pozícióból</span>
+          <span><i style="background:var(--accent);border-radius:50%"></i>szám a lépésnél: ennyi korábbi visszajelzést kapott meg hozzá az ágens</span></div></div>
       <div id="ev-panel"></div>
       <h2>Szerepkörök szerint</h2>`;
     for (const role of roles) {
@@ -1296,9 +1575,15 @@ const views = {
       {h: "Összefoglaló", f: e => esc(e.summary.length > 200 ? e.summary.slice(0, 200) + "…" : e.summary)},
     ], ev);
     $view.innerHTML = html;
-    let sel = Math.max(0, ev.map(e => e.phase).lastIndexOf("ötlet")), upto = ev.length - 1, timer = null;
+    // The step to open on: the one just commented on (after a feedback save), else ?step=<kind> (from the Portfólió tab,
+    // eg. the PM's proposal), else the idea's last step.
+    const step0 = new URLSearchParams(location.hash.split("?")[1] || "").get("step");
+    let sel = ev.findIndex(e => keepStep && e.id === keepStep), upto = ev.length - 1, timer = null;
+    if (sel < 0 && step0) sel = ev.map(e => e.phase === "ötlet" && e.kind).lastIndexOf(step0);
+    if (sel < 0) sel = Math.max(0, ev.map(e => e.phase).lastIndexOf("ötlet"));
+    keepStep = null;
     const draw = () => {
-      document.getElementById("g-svg").innerHTML = ideaGraphSvg(ev, sel, upto);
+      document.getElementById("g-svg").innerHTML = ideaGraphSvg(ev, sel, upto, true);
       document.getElementById("ev-panel").innerHTML = `<div class="ev"><div class="meta"><b>${sel + 1}. lépés · ${esc(ev[sel].role)}</b></div></div>` +
         evHtml(ev[sel]);
       document.querySelectorAll("#g-svg [data-ev]").forEach(g => g.addEventListener("click", () => {
@@ -1524,20 +1809,28 @@ const views = {
   },
 
   async outcomes() {
-    const o = await api("/api/outcomes");
-    $view.innerHTML = `<h2>Lezárt pozíciók</h2>` + table([
+    const [o, fb] = await Promise.all([api("/api/outcomes"), api("/api/feedback")]);
+    const live = fb.filter(f => f.active);
+    $view.innerHTML = `<p class="lede">Mit tanult a szervezet a döntéseiből: az ember visszajelzései és a Research tanulságai a lezárt pozíciókból.</p>
+      <div class="cards">${[["Élő visszajelzés", live.length], ["Research", live.filter(f => f.agent === "research").length],
+        ["Portfolio Manager", live.filter(f => f.agent === "portfolio-manager").length], ["Tanulság lezárt pozícióból", o.lessons.length]].map(([k, v]) =>
+        `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}</div>
+      <h2>Visszajelzések a CEO-tól (human)</h2>
+      <p class="muted" style="margin:0 0 8px">Az élő visszajelzést az ágens minden érintett feladatához megkapja, és követnie kell. A szövege nem módosítható, hogy
+        visszakereshető maradjon, mit kapott meg; javításhoz kapcsold ki, és írj újat a lépésnél.</p>` + fbTable(fb) +
+      `<h2>A Research tanulságai a lezárt pozíciókból</h2>` + table([
+      {h: "Idő", f: r => time(r.created_at)},
+      {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b>`},
+      {h: "Hozam %", num: 1, f: r => `<span class="${signCls(r.return_pct)}">${num(r.return_pct)}</span>`},
+      {h: "Tanulság", f: r => esc(r.lesson)},
+    ], o.lessons) + `<h2>Lezárt pozíciók</h2>` + table([
       {h: "Kiértékelve", f: r => time(r.created_at)},
       {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b>`},
       {h: "Hozam %", num: 1, f: r => `<span class="${signCls(r.payload.return_pct)}">${num(r.payload.return_pct)}</span>`},
       {h: "P&L", num: 1, f: r => `<span class="${signCls(r.payload.realized_pnl)}">${num(r.payload.realized_pnl, 0)}</span>`},
       {h: "Napok", num: 1, f: r => esc(r.payload.holding_days)},
       {h: "Trace", f: r => r.trace_id ? `<a class="mono" href="#flow/${esc(r.trace_id)}">${short(r.trace_id)}</a>` : ""},
-    ], o.closed) + `<h2>Tanulságok</h2>` + table([
-      {h: "Idő", f: r => time(r.created_at)},
-      {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b>`},
-      {h: "Hozam %", num: 1, f: r => `<span class="${signCls(r.return_pct)}">${num(r.return_pct)}</span>`},
-      {h: "Tanulság", f: r => esc(r.lesson)},
-    ], o.lessons);
+    ], o.closed);
   },
 };
 
@@ -1562,6 +1855,13 @@ document.getElementById("idea-add").addEventListener("click", () => { $ideaMsg.t
 document.getElementById("idea-cancel").addEventListener("click", () => $ideaDlg.close());
 $ideaForm.addEventListener("submit", sendIdea);
 document.getElementById("rev-cancel").addEventListener("click", () => $revDlg.close());
+document.getElementById("fb-cancel").addEventListener("click", () => $fbDlg.close());
+$fbForm.addEventListener("submit", sendFeedback);
+$view.addEventListener("click", ev => {  // the feedback buttons of every view
+  const add = ev.target.closest("[data-fb]"), toggle = ev.target.closest("[data-fb-toggle]");
+  if (add) openFeedback(add.dataset.fb);
+  if (toggle) toggleFeedback(toggle);
+});
 document.getElementById("doc-close").addEventListener("click", () => document.getElementById("doc-dlg").close());
 $revForm.elements.recommendation.addEventListener("change", syncReview);
 $revForm.addEventListener("submit", sendReview);
