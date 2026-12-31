@@ -14,7 +14,7 @@
 
 Befektetési univerzum: **globális részvények és ETF-ek**, long only (nincs short). Horizont: néhány héttől kb. egy évig. A portfólió egyetlen IBKR számla (alapértelmezés: paper), amelyet az `ibkrfacade` ér el.
 
-Modellek: Research **Sonnet 5.5** (`claude-sonnet-5-5`, 2026-10-30), Portfolio Manager **Opus 5.5** (`claude-opus-5-5`); az Execution determinisztikus, LLM nélkül.
+Modellek: Research **Sonnet 5.6** (`claude-sonnet-5-6`; Sonnet: 2026-10-30, 5.6: 2026-12-31), Portfolio Manager **Opus 5.6** (`claude-opus-5-6`); az Execution determinisztikus, LLM nélkül.
 
 ## Szerepek
 

@@ -138,7 +138,7 @@ risk:
 name: risk
 unit: risk
 role: Független kockázatkezelés: napi VaR/ES és limitfelügyelet, kényszerített csökkentés kemény sértésnél, pre-trade vétó (R2).
-# R1–R2 determinisztikus (PROCEDURE.md, mint az Executionnél); LLM csak R3-tól: claude-sonnet-5-5
+# R1–R2 determinisztikus (PROCEDURE.md, mint az Executionnél); LLM csak R3-tól: claude-sonnet-5-6
 tools:
   allow: [mcp__ibkr__get_positions, mcp__ibkr__get_account_summary, mcp__ibkr__get_history, mcp__ibkr__get_contract, mcp__knowledge-base__*]
 mcp_servers: [ibkr, knowledge-base]
